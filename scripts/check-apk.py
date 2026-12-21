@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """静态检查构建出的 Eta Purge APK 结构（不依赖设备）。"""
+import re
 import sys
 import zipfile
 
@@ -20,6 +21,7 @@ def main():
         "classes.dex",
         "META-INF/xposed/module.prop",
         "META-INF/xposed/java_init.list",
+        "META-INF/xposed/scope.list",
         "lib/arm64-v8a/libdexkit.so",
         "assets/webui/index.html",
         "assets/patches.json",
@@ -58,11 +60,19 @@ def main():
         for line in ["minApiVersion=102", "targetApiVersion=102"]:
             if line not in prop:
                 errors.append(f"module.prop 缺少 {line}")
-        # 无静态作用域版本：必须显式 staticScope=false，且不得残留 scope.list
+        # staticScope=false + scope.list：LSPosed 会把 scope.list 当作"推荐作用域"
+        # 展示，用户仍可自行调整；staticScope=true 则会锁死用户选择。
         if "staticScope=false" not in prop:
-            errors.append("module.prop 不是 staticScope=false（无静态作用域版本要求）")
-        if "META-INF/xposed/scope.list" in names:
-            errors.append("存在 scope.list，与 staticScope=false 冲突，应删除")
+            errors.append("module.prop 不是 staticScope=false（应保留用户可调）")
+        for meta in ("name", "description", "author", "version", "versionCode"):
+            if not re.search(rf"(?m)^{meta}=", prop):
+                errors.append(f"module.prop 缺少 {meta}=（LSPosed 列表显示不全）")
+
+    if "META-INF/xposed/scope.list" in names:
+        scope = [x.strip() for x in
+                 z.read("META-INF/xposed/scope.list").decode().splitlines() if x.strip()]
+        if scope != ["io.github.mangi.eta"]:
+            errors.append(f"scope.list 内容异常: {scope}（推荐作用域应只有 io.github.mangi.eta）")
 
     # Android 11+（targetSdk 30+）硬性要求：resources.arsc 必须 STORED 未压缩，
     # 且按 4 字节对齐；否则全新安装会报 INSTALL_FAILED_INVALID_APK / -124。
