@@ -346,6 +346,34 @@ public class Bridge {
         return o.toString();
     }
 
+    /**
+     * 打开页面时的自动检测：模块是否有新版本、上游规则是否发生变化。
+     * 上游只在「规则文件变化」时才算需要提示；仅发版未改规则不提示。
+     */
+    @JavascriptInterface
+    public String checkUpdateDialog() {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject module = UpdateManager.check(ctx, true);
+            JSONObject upstream = UpstreamManager.check(ctx);
+            boolean showModule = module.optBoolean("updateAvailable", false);
+            boolean showUpstream = upstream.optBoolean("ok", false)
+                    && upstream.optBoolean("rulesChanged", false);
+            out.put("ok", true);
+            out.put("module", module);
+            out.put("upstream", upstream);
+            out.put("showModule", showModule);
+            out.put("showUpstream", showUpstream);
+        } catch (Throwable t) {
+            try {
+                out.put("ok", false);
+                out.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {
+            }
+        }
+        return out.toString();
+    }
+
     @JavascriptInterface
     public String checkUpstream() {
         return UpstreamManager.check(ctx).toString();
