@@ -64,6 +64,19 @@ def main():
         if "META-INF/xposed/scope.list" in names:
             errors.append("存在 scope.list，与 staticScope=false 冲突，应删除")
 
+    # Android 11+（targetSdk 30+）硬性要求：resources.arsc 必须 STORED 未压缩，
+    # 且按 4 字节对齐；否则全新安装会报 INSTALL_FAILED_INVALID_APK / -124。
+    if "resources.arsc" in names:
+        zi = z.getinfo("resources.arsc")
+        if zi.compress_type != zipfile.ZIP_STORED:
+            errors.append("resources.arsc 被压缩存储（需 ZIP_STORED），"
+                          "Android 11+ 全新安装会报 -124")
+        else:
+            name_len = len(zi.filename.encode("utf-8"))
+            data_start = zi.header_offset + 30 + name_len + len(zi.extra)
+            if data_start % 4 != 0:
+                errors.append(f"resources.arsc 未 4 字节对齐（偏移 {data_start}）")
+
     print(f"APK: {apk} ({len(names)} 个条目)")
     if errors:
         for e in errors:

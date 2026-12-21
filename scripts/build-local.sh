@@ -92,7 +92,26 @@ with zipfile.ZipFile(out, "a") as z:
         if arc in existing:
             continue
         z.write(src, arc, compress_type=comp)
-print("packaged", out)
+# Android 11+ 要求 resources.arsc 未压缩存储；aapt2 link 产出的 base.apk
+# 里它是 deflated 的，必须重写成 STORED，否则全新安装报 -124。
+import tempfile
+tmp = out + ".repack"
+STORE_EXT = (".arsc", ".so", ".dex")
+with zipfile.ZipFile(out) as zin, zipfile.ZipFile(tmp, "w") as zout:
+    infos = zin.infolist()
+    # resources.arsc 排在首位，便于 zipalign 对齐到 4 字节边界
+    infos.sort(key=lambda i: (0 if i.filename == "resources.arsc" else
+                              1 if i.filename.endswith(STORE_EXT) else 2,
+                              i.filename))
+    for zi in infos:
+        data = zin.read(zi.filename)
+        stored = zi.filename.endswith(STORE_EXT)
+        nzi = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
+        nzi.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+        nzi.external_attr = zi.external_attr
+        zout.writestr(nzi, data)
+os.replace(tmp, out)
+print("packaged (arsc STORED)", out)
 PY
 
 echo "[5/6] zipalign & sign"
