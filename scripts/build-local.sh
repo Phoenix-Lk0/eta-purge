@@ -4,15 +4,21 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_JAR="${ANDROID_JAR:-/root/workspace/build102/android-35/android.jar}"
-FRAMEWORK_RES="${FRAMEWORK_RES:-$ANDROID_JAR}"
+if [ -z "${FRAMEWORK_RES:-}" ]; then
+  if [ -f /usr/share/android-framework-res/framework-res.apk ]; then
+    FRAMEWORK_RES=/usr/share/android-framework-res/framework-res.apk
+  else
+    FRAMEWORK_RES="$ANDROID_JAR"
+  fi
+fi
 AAPT2_BIN="${AAPT2_BIN:-aapt2}"
 R8_JAR="${R8_JAR:-/root/workspace/build102/r8.jar}"
 LIBS="$ROOT/libs"
 WORK="$ROOT/build-local"
 DIST="$ROOT/dist"
 
-VERSION_CODE="${VERSION_CODE:-16}"
-VERSION_NAME="${VERSION_NAME:-1.6.3}"
+VERSION_CODE="${VERSION_CODE:-28}"
+VERSION_NAME="${VERSION_NAME:-1.7.5}"
 NOLAUNCHER="${NOLAUNCHER:-0}"
 
 if [ "$NOLAUNCHER" = "1" ]; then SUFFIX="-nolauncher"; else SUFFIX=""; fi
@@ -74,7 +80,10 @@ for name in sorted(os.listdir(os.path.join(work, "dex"))):
         extra.append((os.path.join(work, "dex", name), name, zipfile.ZIP_STORED))
 res_dir = os.path.join(root, "app/src/main/resources/META-INF/xposed")
 for name in ("module.prop", "java_init.list", "scope.list"):
-    extra.append((os.path.join(res_dir, name), "META-INF/xposed/" + name, zipfile.ZIP_DEFLATED))
+    path = os.path.join(res_dir, name)
+    if not os.path.exists(path):
+        continue
+    extra.append((path, "META-INF/xposed/" + name, zipfile.ZIP_DEFLATED))
 for abi, src in (("arm64-v8a", "libdexkit-arm64.so"), ("x86_64", "libdexkit-x86_64.so")):
     extra.append((os.path.join(root, "libs", src), "lib/%s/libdexkit.so" % abi, zipfile.ZIP_STORED))
 with zipfile.ZipFile(out, "a") as z:

@@ -52,6 +52,7 @@ public final class PatchTable {
     }
 
     private static volatile List<Item> cached = Collections.emptyList();
+    private static volatile long loadedRuleStamp = Long.MIN_VALUE;
 
     public static void setItems(List<Item> items) {
         if (items != null && !items.isEmpty()) {
@@ -67,6 +68,18 @@ public final class PatchTable {
     }
 
     public static List<Item> items() {
+        long stamp = RuleStore.stamp();
+        if (stamp != loadedRuleStamp) {
+            String override = RuleStore.readJson();
+            if (override != null && !override.trim().isEmpty()) {
+                List<Item> loaded = loadFromJson(override);
+                if (!loaded.isEmpty()) {
+                    loadedRuleStamp = stamp;
+                    return loaded;
+                }
+            }
+            loadedRuleStamp = stamp;
+        }
         return cached;
     }
 
@@ -97,24 +110,60 @@ public final class PatchTable {
     }
 
     public static List<Item> loadFromAssets(Context ctx) {
+        String override = RuleStore.readJson();
+        if (override != null && !override.trim().isEmpty()) {
+            List<Item> loaded = loadFromJson(override);
+            if (!loaded.isEmpty()) {
+                loadedRuleStamp = RuleStore.stamp();
+                return loaded;
+            }
+        }
         try (InputStream in = ctx.getAssets().open("patches.json")) {
-            return loadFromJson(readText(in));
+            List<Item> loaded = loadFromJson(readText(in));
+            loadedRuleStamp = RuleStore.stamp();
+            return loaded;
         } catch (Throwable t) {
             return cached;
         }
     }
 
     public static List<Item> loadFromModuleApk(ApplicationInfo info) {
+        String override = RuleStore.readJson();
+        if (override != null && !override.trim().isEmpty()) {
+            List<Item> loaded = loadFromJson(override);
+            if (!loaded.isEmpty()) {
+                loadedRuleStamp = RuleStore.stamp();
+                return loaded;
+            }
+        }
         if (info == null || info.sourceDir == null) return cached;
         try (ZipFile zip = new ZipFile(info.sourceDir)) {
             ZipEntry e = zip.getEntry("assets/patches.json");
             if (e == null) return cached;
             try (InputStream in = zip.getInputStream(e)) {
-                return loadFromJson(readText(in));
+                List<Item> loaded = loadFromJson(readText(in));
+                loadedRuleStamp = RuleStore.stamp();
+                return loaded;
             }
         } catch (Throwable t) {
             return cached;
         }
+    }
+
+    public static String rawJson(Context ctx) {
+        String override = RuleStore.readJson();
+        if (override != null && !override.trim().isEmpty()) return override;
+        try (InputStream in = ctx.getAssets().open("patches.json")) {
+            return readText(in);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static void reload(Context ctx) {
+        cached = Collections.emptyList();
+        loadedRuleStamp = Long.MIN_VALUE;
+        loadFromAssets(ctx);
     }
 
     private static String readText(InputStream in) throws Exception {

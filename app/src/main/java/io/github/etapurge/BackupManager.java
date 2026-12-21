@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.Charset;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -35,14 +36,29 @@ public final class BackupManager {
             SharedPreferences local = ctx.getSharedPreferences(PurgeConfig.PREFS_LOCAL, Context.MODE_PRIVATE);
             long now = System.currentTimeMillis();
             String id = "bk-" + now;
+            String displayLabel = label == null || label.trim().isEmpty()
+                    ? defaultLabel(now) : label.trim();
             JSONObject rec = new JSONObject();
             rec.put("id", id);
             rec.put("createdAt", now);
-            rec.put("label", label == null ? "" : label);
+            rec.put("label", displayLabel);
             rec.put("moduleVersion", UpdateManager.currentVersion(ctx));
             rec.put("etaVersionName", UpdateManager.etaVersionName(ctx));
             rec.put("etaVersionCode", UpdateManager.etaVersionCode(ctx));
             rec.put("config", PurgeConfig.snapshot(local));
+            String rules = PatchTable.rawJson(ctx);
+            if (rules != null && !rules.trim().isEmpty()) {
+                String hash = sha256(rules);
+                JSONObject ruleObject = new JSONObject();
+                ruleObject.put("json", rules);
+                ruleObject.put("sha256", hash);
+                ruleObject.put("count", PatchTable.items().size());
+                ruleObject.put("moduleVersion", UpdateManager.currentVersion(ctx));
+                ruleObject.put("baselineVersion", UpstreamManager.BASELINE_VERSION);
+                ruleObject.put("baselineFingerprint", UpstreamManager.BASELINE_FINGERPRINT);
+                rec.put("rules", ruleObject);
+                rec.put("ruleHash", hash);
+            }
 
             File f = new File(dir(ctx), id + ".json");
             try (FileOutputStream os = new FileOutputStream(f)) {
@@ -77,11 +93,20 @@ public final class BackupManager {
                 JSONObject rec = read(f);
                 if (rec == null) continue;
                 JSONObject item = new JSONObject();
-                item.put("id", rec.optString("id", f.getName().replace(".json", "")));
-                item.put("createdAt", rec.optLong("createdAt", f.lastModified()));
-                item.put("label", rec.optString("label", ""));
+                String id = rec.optString("id", f.getName().replace(".json", ""));
+                long createdAt = rec.optLong("createdAt", f.lastModified());
+                String label = rec.optString("label", "");
+                if (label.isEmpty() || label.startsWith("自动备份") || label.startsWith("更新前")) {
+                    label = defaultLabel(createdAt);
+                }
+                item.put("id", id);
+                item.put("createdAt", createdAt);
+                item.put("label", label);
                 item.put("moduleVersion", rec.optString("moduleVersion", ""));
                 item.put("etaVersionName", rec.optString("etaVersionName", ""));
+                item.put("ruleHash", rec.optString("ruleHash", ""));
+                item.put("ruleCount", rec.optJSONObject("rules") == null
+                        ? 0 : rec.optJSONObject("rules").optInt("count", 0));
                 arr.put(item);
             }
         } catch (Throwable ignored) {
@@ -120,12 +145,54 @@ public final class BackupManager {
                 putValue(ed, k, config.opt(k));
             }
             ed.apply();
+            boolean rulesRestored = false;
+            JSONObject rules = rec.optJSONObject("rules");
+            if (rules != null) {
+                String raw = rules.optString("json", "");
+                String expected = rules.optString("sha256", "");
+                if (!raw.trim().isEmpty()
+                        && (expected.isEmpty() || expected.equals(sha256(raw)))) {
+                    rulesRestored = RuleStore.write(ctx, raw);
+                    if (rulesRestored) PatchTable.reload(ctx);
+                }
+            }
             boolean pushed = ConfigSync.pushAll(ctx);
             boolean file = ConfigSync.writeSharedConfig(ctx);
             out.put("ok", true);
             out.put("pushed", pushed);
             out.put("file", file);
+            out.put("rulesRestored", rulesRestored);
             out.put("config", PurgeConfig.snapshot(local));
+        } catch (Throwable t) {
+            try {
+                out.put("ok", false);
+                out.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
+    }
+
+    public static JSONObject delete(Context ctx, String id) {
+        JSONObject out = new JSONObject();
+        try {
+            if (id == null || !id.matches("[A-Za-z0-9_.-]+")) {
+                out.put("ok", false);
+                out.put("error", "无效的备份 ID");
+                return out;
+            }
+            File f = new File(dir(ctx), id + ".json");
+            if (!f.exists()) {
+                out.put("ok", false);
+                out.put("error", "备份不存在");
+                return out;
+            }
+            if (!f.delete()) {
+                out.put("ok", false);
+                out.put("error", "删除失败");
+                return out;
+            }
+            out.put("ok", true);
         } catch (Throwable t) {
             try {
                 out.put("ok", false);
@@ -141,6 +208,37 @@ public final class BackupManager {
         else if (value instanceof Integer) ed.putInt(key, (Integer) value);
         else if (value instanceof Number) ed.putInt(key, ((Number) value).intValue());
         else if (value instanceof String) ed.putString(key, (String) value);
+    }
+
+    public static String autoBackupRules(Context ctx, String label) {
+        try {
+            SharedPreferences local = ctx.getSharedPreferences(PurgeConfig.PREFS_LOCAL, Context.MODE_PRIVATE);
+            if (!local.getBoolean(PurgeConfig.KEY_AUTO_BACKUP_RULES, true)) return null;
+            String rules = PatchTable.rawJson(ctx);
+            if (rules == null || rules.trim().isEmpty()) return null;
+            String hash = sha256(rules);
+            JSONArray list = list(ctx);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject item = list.optJSONObject(i);
+                if (item != null && hash.equals(item.optString("ruleHash", ""))) return null;
+            }
+            JSONObject result = backup(ctx, label);
+            return result.optBoolean("ok") ? result.optString("id", null) : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(value.getBytes(Charset.forName("UTF-8")));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(String.format(Locale.ROOT, "%02x", b));
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     private static JSONObject read(File f) {
@@ -171,6 +269,10 @@ public final class BackupManager {
     }
 
     public static String suggestionLabel() {
-        return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date());
+        return defaultLabel(System.currentTimeMillis());
+    }
+
+    private static String defaultLabel(long time) {
+        return "备份 " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(time));
     }
 }

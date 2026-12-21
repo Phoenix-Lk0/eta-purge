@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.etapurge"
         minSdk = 34
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.6.1"
+        versionCode = 30
+        versionName = "1.7.6"
     }
 
     val releaseStoreFile = System.getenv("ETAPURGE_KEYSTORE")

@@ -50,6 +50,10 @@ public class PurgeApp extends Application implements XposedServiceHelper.OnServi
             @Override
             public void run() {
                 try {
+                    BackupManager.autoBackupRules(getApplicationContext(), null);
+                } catch (Throwable ignored) {
+                }
+                try {
                     UpdateManager.maybeAutoCheck(getApplicationContext());
                 } catch (Throwable ignored) {
                 }
@@ -57,6 +61,14 @@ public class PurgeApp extends Application implements XposedServiceHelper.OnServi
         }, "etapurge-update");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** 每次回到前台再注册一次：LSPosed 可能在本进程创建后才下发 binder。 */
+    public void retryServiceBinding() {
+        try {
+            XposedServiceHelper.registerListener(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

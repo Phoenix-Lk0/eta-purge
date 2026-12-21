@@ -182,6 +182,32 @@ public class Bridge {
     }
 
     @JavascriptInterface
+    public String disclaimerState() {
+        return Disclaimer.state(ctx).toString();
+    }
+
+    /** noMore=true 表示勾选「不再弹出」。 */
+    @JavascriptInterface
+    public void acceptDisclaimer(boolean noMore) {
+        Disclaimer.accept(ctx, noMore);
+    }
+
+    @JavascriptInterface
+    public void exitApp() {
+        try {
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).finish();
+            } else {
+                Intent i = new Intent(Intent.ACTION_MAIN);
+                i.addCategory(Intent.CATEGORY_HOME);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @JavascriptInterface
     public String saveConfig(String json) {
         try {
             return ConfigSync.save(ctx, new JSONObject(json)).toString();
@@ -320,6 +346,34 @@ public class Bridge {
         return o.toString();
     }
 
+    /**
+     * 打开页面时的自动检测：模块是否有新版本、上游规则是否发生变化。
+     * 上游只在「规则文件变化」时才算需要提示；仅发版未改规则不提示。
+     */
+    @JavascriptInterface
+    public String checkUpdateDialog() {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject module = UpdateManager.check(ctx, true);
+            JSONObject upstream = UpstreamManager.check(ctx);
+            boolean showModule = module.optBoolean("updateAvailable", false);
+            boolean showUpstream = upstream.optBoolean("ok", false)
+                    && upstream.optBoolean("rulesChanged", false);
+            out.put("ok", true);
+            out.put("module", module);
+            out.put("upstream", upstream);
+            out.put("showModule", showModule);
+            out.put("showUpstream", showUpstream);
+        } catch (Throwable t) {
+            try {
+                out.put("ok", false);
+                out.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {
+            }
+        }
+        return out.toString();
+    }
+
     @JavascriptInterface
     public String checkUpstream() {
         return UpstreamManager.check(ctx).toString();
@@ -348,6 +402,11 @@ public class Bridge {
     @JavascriptInterface
     public String restoreBackup(String id) {
         return BackupManager.restore(ctx, id).toString();
+    }
+
+    @JavascriptInterface
+    public String deleteBackup(String id) {
+        return BackupManager.delete(ctx, id).toString();
     }
 
     /**
@@ -524,6 +583,8 @@ public class Bridge {
     /** 状态文件候选路径（新目录 → 应用外部目录 → 旧目录）。 */
     private java.util.List<File> statusFiles() {
         java.util.List<File> list = new java.util.ArrayList<>();
+        list.add(new File("/sdcard/Android/data/io.github.etapurge/files/hook-status.json"));
+        list.add(new File("/storage/emulated/0/Android/data/io.github.etapurge/files/hook-status.json"));
         list.add(new File("/sdcard/io.github.etapurge/hook-status.json"));
         File ext = ctx.getExternalFilesDir(null);
         if (ext != null) list.add(new File(ext, "hook-status.json"));
