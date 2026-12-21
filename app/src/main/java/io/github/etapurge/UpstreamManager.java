@@ -218,7 +218,6 @@ public final class UpstreamManager {
             out.put("commitMessage", commitMsg);
             out.put("source", source);
             out.put("notes", notes);
-            out.put("hint", notes.isEmpty() ? "上游发布说明需 API；当前以规则指纹判断" : "");
             out.put("baselineCommit", BASELINE_COMMIT);
             out.put("changedFiles", new org.json.JSONArray(changedFiles));
             out.put("rulesKnown", rulesKnown);

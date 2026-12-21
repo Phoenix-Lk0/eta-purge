@@ -35,13 +35,9 @@ public final class PurgeConfig {
     public static final String PREFS_UPDATE = "eta_purge_update";
     public static final String PREFS_STATUS = "eta_purge_status";
 
-    public static final String MODULE_VERSION_NAME = "1.7.5";
-    public static final int MODULE_VERSION_CODE = 28;
-    public static final String DEFAULT_UPDATE_REPO = "dfkcj/eta-purge";
-    /** 更新仓库固定为此仓库，WebUI 只读，防止被改成其他仓库。 */
-    public static final String FIXED_UPDATE_REPO = DEFAULT_UPDATE_REPO;
-    /** 旧版本的占位仓库，升级时迁移掉。 */
-    public static final String LEGACY_UPDATE_REPO = "kingcharleslzy-ai/eta-purge";
+    public static final String MODULE_VERSION_NAME = "1.6.1";
+    public static final int MODULE_VERSION_CODE = 14;
+    public static final String DEFAULT_UPDATE_REPO = "kingcharleslzy-ai/eta-purge";
     public static final String DEFAULT_UPDATE_ASSET_SUFFIX = ".apk";
     public static final int DEFAULT_UPDATE_INTERVAL_HOURS = 6;
 
@@ -65,10 +61,6 @@ public final class PurgeConfig {
     public static final String KEY_INJECT_ALL_PURPOSES = "inject_all_purposes";
     /** 关闭的清洗/注入补丁 id，逗号分隔；默认空 = 56 项全部启用。 */
     public static final String KEY_PATCH_OFF = "patch_off";
-    /** 免责声明：已同意 / 不再弹出。存本地，不随配置同步。 */
-    public static final String KEY_AUTO_UPDATE_POPUP = "auto_update_popup";
-    public static final String KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted";
-    public static final String KEY_DISCLAIMER_NO_MORE = "disclaimer_no_more";
 
     // ---- 更新 ----
     public static final String KEY_UPDATE_REPO = "update_repo";
@@ -154,7 +146,6 @@ public final class PurgeConfig {
             o.put(KEY_PERMISSION_RELAX, false);
             o.put(KEY_LOG_ENABLED, true);
             o.put(KEY_INJECT_ALL_PURPOSES, true);
-            o.put(KEY_AUTO_UPDATE_POPUP, true);
             o.put(KEY_PATCH_OFF, "");
             o.put(KEY_UPDATE_REPO, DEFAULT_UPDATE_REPO);
             o.put(KEY_UPDATE_AUTO_CHECK, true);
@@ -171,7 +162,6 @@ public final class PurgeConfig {
             case KEY_IDENTITY_STRIP: case KEY_BOOST_ENABLED: case KEY_REFUSAL_RETRY:
             case KEY_CONTINUE_RETRY: case KEY_COMPACTION_GUARD: case KEY_SUBAGENT_DEPTH_ENABLED:
             case KEY_LOG_ENABLED: case KEY_UPDATE_AUTO_CHECK: case KEY_INJECT_ALL_PURPOSES:
-            case KEY_AUTO_UPDATE_POPUP:
                 return true;
             default:
                 return false;
@@ -290,7 +280,6 @@ public final class PurgeConfig {
         out.add(KEY_PERMISSION_RELAX);
         out.add(KEY_LOG_ENABLED);
         out.add(KEY_INJECT_ALL_PURPOSES);
-        out.add(KEY_AUTO_UPDATE_POPUP);
         out.add(KEY_UPDATE_AUTO_CHECK);
         out.add(KEY_UPDATE_AUTO_INSTALL);
         return out;

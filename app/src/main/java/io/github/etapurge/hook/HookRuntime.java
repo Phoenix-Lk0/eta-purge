@@ -54,27 +54,23 @@ public final class HookRuntime {
     private static volatile String installError = "";
     private static volatile String contextSource = "";
 
-    /** 模块自有目录：应用外部目录，无需额外权限，Eta 有全盘访问可读。 */
-    public static final String SHARED_ROOT = "/sdcard/Android/data/io.github.etapurge/files";
-    public static final String SHARED_ROOT_ALT = "/storage/emulated/0/Android/data/io.github.etapurge/files";
-    /** 旧目录 1：sdcard 根下包名目录（迁移来源，只读兼容）。 */
-    public static final String LEGACY_ROOT = "/sdcard/io.github.etapurge";
-    /** 旧目录 2：Download/DSH-Go（更早版本）。 */
-    public static final String LEGACY_ROOT_OLD = "/sdcard/Download/DSH-Go";
+    /** 模块自有目录（根目录 + 包名），配置/状态/日志都写这里。 */
+    public static final String SHARED_ROOT = "/sdcard/io.github.etapurge";
+    /** 旧版本目录，仅作迁移来源与只读兜底。 */
+    public static final String LEGACY_ROOT = "/sdcard/Download/DSH-Go";
     public static final String STATUS_DIR = SHARED_ROOT;
     public static final String STATUS_FILE = STATUS_DIR + "/hook-status.json";
     public static final String LOG_FILE = STATUS_DIR + "/hook.log";
     public static final String CONFIG_FILE = STATUS_DIR + "/config.json";
     /** 旧文件名，用于首次迁移。 */
-    public static final String LEGACY_STATUS_FILE = LEGACY_ROOT + "/hook-status.json";
-    public static final String LEGACY_LOG_FILE = LEGACY_ROOT + "/hook.log";
-    public static final String LEGACY_CONFIG_FILE = LEGACY_ROOT + "/config.json";
+    public static final String LEGACY_STATUS_FILE = LEGACY_ROOT + "/etapurge-hook-status.json";
+    public static final String LEGACY_LOG_FILE = LEGACY_ROOT + "/etapurge-hook.log";
+    public static final String LEGACY_CONFIG_FILE = LEGACY_ROOT + "/etapurge-config.json";
 
     /** 依次尝试的候选目录（新目录 → 应用外部目录 → 旧目录）。 */
     public static java.util.List<String> candidateDirs() {
         java.util.List<String> out = new java.util.ArrayList<>();
         out.add(SHARED_ROOT);
-        out.add(SHARED_ROOT_ALT);
         try {
             Context c = hostContext;
             if (c != null) {
@@ -84,7 +80,6 @@ public final class HookRuntime {
         } catch (Throwable ignored) {
         }
         out.add(LEGACY_ROOT);
-        out.add(LEGACY_ROOT_OLD);
         return out;
     }
 
@@ -123,20 +118,6 @@ public final class HookRuntime {
             moveIfLegacy(LEGACY_STATUS_FILE, new File(dir, "hook-status.json").getAbsolutePath());
             moveIfLegacy(LEGACY_LOG_FILE, new File(dir, "hook.log").getAbsolutePath());
             moveIfLegacy(LEGACY_CONFIG_FILE, new File(dir, "config.json").getAbsolutePath());
-            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-hook-status.json", new File(dir, "hook-status.json").getAbsolutePath());
-            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-hook.log", new File(dir, "hook.log").getAbsolutePath());
-            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-config.json", new File(dir, "config.json").getAbsolutePath());
-            deleteIfEmpty(LEGACY_ROOT);
-            deleteIfEmpty(LEGACY_ROOT_OLD);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void deleteIfEmpty(String dirPath) {
-        try {
-            File dir = new File(dirPath);
-            String[] kids = dir.list();
-            if (kids != null && kids.length == 0) dir.delete();
         } catch (Throwable ignored) {
         }
     }

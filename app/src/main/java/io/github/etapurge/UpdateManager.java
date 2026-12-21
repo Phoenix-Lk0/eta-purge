@@ -39,19 +39,13 @@ public final class UpdateManager {
         return ctx.getSharedPreferences(PurgeConfig.PREFS_UPDATE, Context.MODE_PRIVATE);
     }
 
-    /** 更新仓库锁定为本项目，不接受本地配置覆盖（避免被改成别人的仓库）。 */
     public static String repo(Context ctx) {
-        return PurgeConfig.FIXED_UPDATE_REPO;
-    }
-
-    /** 仅用于诊断展示：配置里存的值（通常等于固定仓库）。 */
-    public static String configuredRepo(Context ctx) {
-        try {
-            SharedPreferences local = ctx.getSharedPreferences(PurgeConfig.PREFS_LOCAL, Context.MODE_PRIVATE);
-            return PurgeConfig.getString(local, PurgeConfig.KEY_UPDATE_REPO);
-        } catch (Throwable t) {
-            return PurgeConfig.FIXED_UPDATE_REPO;
+        SharedPreferences local = ctx.getSharedPreferences(PurgeConfig.PREFS_LOCAL, Context.MODE_PRIVATE);
+        String repo = PurgeConfig.getString(local, PurgeConfig.KEY_UPDATE_REPO).trim();
+        if (repo.isEmpty() || !repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) {
+            repo = PurgeConfig.DEFAULT_UPDATE_REPO;
         }
+        return repo;
     }
 
     public static String currentVersion(Context ctx) {
@@ -73,7 +67,6 @@ public final class UpdateManager {
             o.put("url", p.getString(PurgeConfig.KEY_LATEST_URL, ""));
             o.put("digest", p.getString(PurgeConfig.KEY_LATEST_DIGEST, ""));
             o.put("notes", p.getString(PurgeConfig.KEY_LATEST_NOTES, ""));
-            o.put("hint", p.getString("update_hint", ""));
             o.put("checkedAt", p.getLong(PurgeConfig.KEY_LAST_UPDATE_CHECK, 0L));
             String latest = p.getString(PurgeConfig.KEY_LATEST_VERSION, "");
             o.put("updateAvailable", !latest.isEmpty()
@@ -169,7 +162,6 @@ public final class UpdateManager {
             String body;
             String tag = "";
             String notes = "";
-            String hint = "";
             String url = "";
             String digest = "";
             try {
@@ -197,54 +189,17 @@ public final class UpdateManager {
                 }
                 if (url.isEmpty()) url = fallbackUrl;
             } catch (Throwable apiError) {
-                String apiMsg = String.valueOf(apiError.getMessage());
-                // API 限流不是“检查失败”：改走网页/标签页解析，不消耗 API 配额
-                String location = null;
-                try {
-                    location = httpLocation(String.format(Locale.ROOT, WEB_LATEST, repo));
-                } catch (Throwable ignored) {
-                }
+                // API 限流时回退到网页跳转读取 tag
+                String location = httpLocation(String.format(Locale.ROOT, WEB_LATEST, repo));
                 if (location != null && location.startsWith("/")) {
                     location = "https://github.com" + location;
                 }
                 int idx = location == null ? -1 : location.lastIndexOf("/tag/");
                 if (idx >= 0) tag = location.substring(idx + 5);
-                if (tag.isEmpty()) {
-                    try {
-                        tag = scrapeFirstTag(String.format(Locale.ROOT, "https://github.com/%s/tags", repo));
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (tag.isEmpty()) {
-                    String errText;
-                    if (apiMsg.contains("rate limit") || apiMsg.contains("403")) {
-                        errText = "GitHub API 限流，且仓库还没有 Release/Tag（" + repo + "）。"
-                                + "先在仓库打 tag 让 Actions 发布，再来检查；或到发布页手动下载。";
-                    } else if (apiMsg.contains("404")) {
-                        errText = "找不到仓库 " + repo + "（检查用户名/仓库名拼写与是否公开）";
-                    } else {
-                        errText = "GitHub API 不可用，且仓库还没有 Release/Tag。";
-                    }
-                    out.put("ok", false);
-                    out.put("error", errText);
-                    out.put("rateLimited", apiMsg.contains("rate limit"));
-                    return out;
-                }
-                if (url.isEmpty() && !tag.isEmpty()) {
-                    String v = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                    // 与 .github/workflows/release.yml 的产物命名一致
-                    url = String.format(Locale.ROOT,
-                            "https://github.com/%s/releases/download/v%s/etapurge-%s.apk", repo, v, v);
-                }
-                // 限流/不可用只作为提示，绝不当作“更新内容”
-                hint = (apiMsg.contains("rate limit") || apiMsg.contains("403")
-                        ? "GitHub API 已限流（60 次/小时/IP），本次改走网页通道；提示不影响下载。"
-                        : "GitHub API 不可用，已从网页解析版本。");
-                notes = fetchReleaseNotesFromChangelog(repo, tag);
-                if (!notes.isEmpty()) hint = hint + "（说明取自仓库 CHANGELOG.md）";
+                if (tag.isEmpty()) throw apiError;
+                notes = "GitHub API 不可用，已从 releases/latest 获取版本；请到发布页手动下载。";
             }
 
-            notes = sanitizeNotes(notes);
             String latest = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
             boolean available = !latest.isEmpty() && VersionUtil.compare(currentVersion(ctx), latest) < 0;
 
@@ -261,7 +216,6 @@ public final class UpdateManager {
             out.put("url", url);
             out.put("digest", digest);
             out.put("notes", notes);
-            out.put("hint", hint);
         } catch (Throwable t) {
             try {
                 out.put("ok", false);
@@ -452,102 +406,6 @@ public final class UpdateManager {
             String body = readAll(in, MAX_RESPONSE);
             if (code >= 400) throw new IllegalStateException("HTTP " + code + " " + trim(body));
             return body;
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    /**
-     * API 限流时的说明兜底：读仓库里的 CHANGELOG.md 对应版本段落。
-     * 比抓 HTML 稳，也不会把 Assets / Loading 之类的页面噪声带进来。
-     */
-    private static String fetchReleaseNotesFromChangelog(String repo, String version) {
-        try {
-            if (version == null || version.isEmpty()) return "";
-            String v = version.startsWith("v") ? version.substring(1) : version;
-            String url = String.format(Locale.ROOT,
-                    "https://raw.githubusercontent.com/%s/main/CHANGELOG.md", repo);
-            String text = httpGetHtml(url);
-            StringBuilder body = new StringBuilder();
-            boolean in = false;
-            for (String line : text.split("\n")) {
-                String t = line.trim();
-                if (t.startsWith("## ")) {
-                    String title = t.substring(3).trim();
-                    String ver = title.split("\\s+")[0];
-                    ver = ver.startsWith("v") ? ver.substring(1) : ver;
-                    if (in) break;
-                    in = ver.equals(v);
-                    continue;
-                }
-                if (in) body.append(line).append('\n');
-            }
-            String out = body.toString().trim();
-            if (out.length() > 1200) out = out.substring(0, 1200) + "…";
-            return out;
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
-    /** 读取任意网页（github.com 域名限制）。 */
-    private static String httpGetHtml(String urlString) throws Exception {
-        URL url = new URL(urlString);
-        String host = url.getHost() == null ? "" : url.getHost().toLowerCase(Locale.ROOT);
-        if (!host.equals("github.com") && !host.endsWith(".githubusercontent.com")) {
-            throw new SecurityException("不允许的来源: " + host);
-        }
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "EtaPurge/" + PurgeConfig.MODULE_VERSION_NAME);
-        try {
-            InputStream in = c.getInputStream();
-            return readAll(in, MAX_RESPONSE);
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    /** 从仓库 tags 页面抓第一个版本号（不消耗 API 配额）。 */
-    /** 去掉说明里的页面噪声行并限长，避免面板被撑得过长。 */
-    private static String sanitizeNotes(String raw) {
-        if (raw == null) return "";
-        StringBuilder sb = new StringBuilder();
-        for (String line : raw.split("\n")) {
-            String t = line.trim();
-            if (t.isEmpty()) {
-                if (sb.length() > 0 && !sb.toString().endsWith("\n\n")) sb.append('\n');
-                continue;
-            }
-            if (t.equals("Assets") || t.equals("Loading") || t.startsWith("Uh oh!")
-                    || t.startsWith("There was an error while loading")
-                    || t.matches("^\\d+$")) {
-                continue;
-            }
-            sb.append(t).append('\n');
-            if (sb.length() > 900) {
-                sb.append("…");
-                break;
-            }
-        }
-        return sb.toString().trim();
-    }
-
-    private static String scrapeFirstTag(String urlString) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(urlString).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "EtaPurge/" + PurgeConfig.MODULE_VERSION_NAME);
-        try {
-            InputStream in = c.getInputStream();
-            String html = readAll(in, MAX_RESPONSE);
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("/releases/tag/(v?[0-9][0-9A-Za-z.\\-]*)")
-                    .matcher(html);
-            return m.find() ? m.group(1) : "";
         } finally {
             c.disconnect();
         }

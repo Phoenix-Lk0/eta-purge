@@ -59,14 +59,6 @@ public class PurgeApp extends Application implements XposedServiceHelper.OnServi
         t.start();
     }
 
-    /** 每次回到前台再注册一次：LSPosed 可能在本进程创建后才下发 binder。 */
-    public void retryServiceBinding() {
-        try {
-            XposedServiceHelper.registerListener(this);
-        } catch (Throwable ignored) {
-        }
-    }
-
     @Override
     public void onServiceBind(XposedService s) {
         service = s;

@@ -1,4 +1,14 @@
-# Third-party notices
+# 第三方与来源说明
+
+## 上游项目
+
+| 项目 | 地址 | 许可 | 与本项目的关系 |
+| --- | --- | --- | --- |
+| Eta | https://github.com/Mangi-11/Eta （作者 Mangi-11 / 蛮吉） | GPL-3.0 | 目标应用；本项目为其第三方 LSPosed 扩展，不含其代码 |
+| dsh-purge Community | https://github.com/kingcharleslzy-ai/dsh-purge （历史上游作者 小杨 / YuJunZhiXue） | MIT | 破甲提示词与清洗规则的思路来源；本项目按 Eta 文本重写适配，未包含其红队模块 |
+
+## 组件
+
 
 本模块为独立实现，运行时及构建期使用以下第三方组件：
 

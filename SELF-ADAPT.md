@@ -1,7 +1,7 @@
 # Eta 自适配手册（Eta 升级后由 Eta 自己完成，无需重装模块）
 
 模块 1.6.0 起支持**外部锚点覆盖**：目标方法描述符从
-`/sdcard/Android/data/io.github.etapurge/files/targets.json` 读取，优先级高于内置映射与缓存。
+`/sdcard/io.github.etapurge/targets.json` 读取，优先级高于内置映射与缓存。
 因此 Eta 升级导致锚点漂移时，**不需要重新编译 APK**，只要重新生成这个 JSON。
 
 ## Eta 自己执行的步骤（可直接粘贴给 Eta）
@@ -10,12 +10,12 @@
 本机装了 LSPosed 模块 Eta Purge（包名 io.github.etapurge），它 Hook 了 Eta 的 5 个方法。
 我刚升级了 Eta，可能锚点变了。请按下面步骤自适应，不要重装模块：
 
-1. 读 /sdcard/Android/data/io.github.etapurge/files/hook-status.json，列出 targets 里 state=missing 的项；
+1. 读 /sdcard/io.github.etapurge/hook-status.json，列出 targets 里 state=missing 的项；
 2. 找到本机 Eta 的 APK：
    pm path io.github.mangi.eta   # 或 ls /data/app/*/io.github.mangi.eta-*/base.apk
 3. 运行：pip install androguard
    python3 tools/reanchor.py <上一步的 base.apk> \
-       --out /sdcard/Android/data/io.github.etapurge/files/targets.json
+       --out /sdcard/io.github.etapurge/targets.json
    脚本会按“参数个数 + 返回类型 + 字符串锚点”自动定位 5 个目标并写 JSON；
 4. 输出里若出现 [MISS]，把 targets.json 与 hook.log 一起交给我；
 5. 全部 [OK] 后：强停 Eta（am force-stop io.github.mangi.eta）再打开，
@@ -31,7 +31,7 @@
 - `repair.md` —— 同样内容的说明（含缺失项清单）
 
 ```sh
-sh /sdcard/Android/data/io.github.etapurge/files/repair.sh
+sh /sdcard/io.github.etapurge/repair.sh
 ```
 
 脚本做四件事：检查 APK → 缺依赖就 `pip install androguard` → 生成 `targets.json` →
@@ -72,7 +72,7 @@ sh /sdcard/Android/data/io.github.etapurge/files/repair.sh
 - **没装 Python**：改用 Eta 自带的 Android 终端跑 `python3`（Termux 亦可），或让 Eta 用
   `dexkit` 思路直接解析——但最省事仍是 androguard 一行命令。
 - **targets.json 写在了别的目录**：模块会依次找
-  `/sdcard/Android/data/io.github.etapurge/files` →（旧目录兜底）
+  `/sdcard/io.github.etapurge` → `/sdcard/Android/data/io.github.etapurge/files` → 旧目录，
   放在第一个位置最稳。
 
 ## 为什么这样最省事

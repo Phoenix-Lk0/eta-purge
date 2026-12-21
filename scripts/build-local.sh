@@ -4,21 +4,15 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_JAR="${ANDROID_JAR:-/root/workspace/build102/android-35/android.jar}"
-if [ -z "${FRAMEWORK_RES:-}" ]; then
-  if [ -f /usr/share/android-framework-res/framework-res.apk ]; then
-    FRAMEWORK_RES=/usr/share/android-framework-res/framework-res.apk
-  else
-    FRAMEWORK_RES="$ANDROID_JAR"
-  fi
-fi
+FRAMEWORK_RES="${FRAMEWORK_RES:-$ANDROID_JAR}"
 AAPT2_BIN="${AAPT2_BIN:-aapt2}"
 R8_JAR="${R8_JAR:-/root/workspace/build102/r8.jar}"
 LIBS="$ROOT/libs"
 WORK="$ROOT/build-local"
 DIST="$ROOT/dist"
 
-VERSION_CODE="${VERSION_CODE:-28}"
-VERSION_NAME="${VERSION_NAME:-1.7.5}"
+VERSION_CODE="${VERSION_CODE:-16}"
+VERSION_NAME="${VERSION_NAME:-1.6.3}"
 NOLAUNCHER="${NOLAUNCHER:-0}"
 
 if [ "$NOLAUNCHER" = "1" ]; then SUFFIX="-nolauncher"; else SUFFIX=""; fi

@@ -25,7 +25,7 @@ public final class ConfigSync {
     private ConfigSync() {}
 
     private static final String KEY_CONFIG_SCHEMA = "config_schema";
-    private static final int CONFIG_SCHEMA = 5;
+    private static final int CONFIG_SCHEMA = 3;
 
     public static SharedPreferences local(Context ctx) {
         return ctx.getSharedPreferences(PurgeConfig.PREFS_LOCAL, Context.MODE_PRIVATE);
@@ -70,21 +70,6 @@ public final class ConfigSync {
                 ed.putString(PurgeConfig.KEY_PROMPT_TEXT, PurgeConfig.defaultPromptText());
             }
         }
-        if (schema < 4) {
-            // 更新仓库占位是上游仓库，迁移为本仓库默认值（用户改过的不动）
-            String repo = "";
-            try {
-                repo = p.getString(PurgeConfig.KEY_UPDATE_REPO, "");
-            } catch (Throwable ignored) {
-            }
-            if (repo.isEmpty() || PurgeConfig.LEGACY_UPDATE_REPO.equals(repo)) {
-                ed.putString(PurgeConfig.KEY_UPDATE_REPO, PurgeConfig.DEFAULT_UPDATE_REPO);
-            }
-        }
-        if (schema < 5) {
-            // 更新仓库已锁定为本项目
-            ed.putString(PurgeConfig.KEY_UPDATE_REPO, PurgeConfig.FIXED_UPDATE_REPO);
-        }
         if (schema < CONFIG_SCHEMA) {
             ed.putInt(KEY_CONFIG_SCHEMA, CONFIG_SCHEMA);
             changed = true;
@@ -97,11 +82,9 @@ public final class ConfigSync {
     }
 
     /** 模块自有目录：/sdcard/<包名>；配置名固定为 config.json。 */
-    public static final String SHARED_CONFIG_DIR = "/sdcard/Android/data/io.github.etapurge/files";
-    public static final String SHARED_CONFIG_DIR_ALT = "/storage/emulated/0/Android/data/io.github.etapurge/files";
+    public static final String SHARED_CONFIG_DIR = "/sdcard/io.github.etapurge";
     public static final String SHARED_CONFIG_NAME = "config.json";
-    public static final String LEGACY_CONFIG_DIR = "/sdcard/io.github.etapurge";
-    public static final String LEGACY_CONFIG_DIR_OLD = "/sdcard/Download/DSH-Go";
+    public static final String LEGACY_CONFIG_DIR = "/sdcard/Download/DSH-Go";
     public static final String LEGACY_CONFIG_NAME = "etapurge-config.json";
 
     /** 写入顺序：模块目录 → 应用外部目录（无需权限，Eta 可读）→ MediaStore（旧目录兜底）。 */
@@ -109,9 +92,6 @@ public final class ConfigSync {
         File primary = new File(SHARED_CONFIG_DIR);
         if (!primary.exists()) primary.mkdirs();
         if (primary.canWrite()) return new File(primary, SHARED_CONFIG_NAME);
-        File alt = new File(SHARED_CONFIG_DIR_ALT);
-        if (!alt.exists()) alt.mkdirs();
-        if (alt.canWrite()) return new File(alt, SHARED_CONFIG_NAME);
         File ext = ctx.getExternalFilesDir(null);
         if (ext != null) {
             if (!ext.exists()) ext.mkdirs();
@@ -150,8 +130,6 @@ public final class ConfigSync {
         try {
             File legacy = new File(LEGACY_CONFIG_DIR, LEGACY_CONFIG_NAME);
             if (legacy.exists()) legacy.delete();
-            File old = new File(LEGACY_CONFIG_DIR_OLD, "etapurge-config.json");
-            if (old.exists()) old.delete();
         } catch (Throwable ignored) {
         }
     }
@@ -211,7 +189,6 @@ public final class ConfigSync {
                 while (keys.hasNext()) {
                     String k = keys.next();
                     if (!defaults.has(k)) continue;
-                    if (PurgeConfig.KEY_UPDATE_REPO.equals(k)) continue; // 锁定字段，不接受写入
                     Object def = defaults.opt(k);
                     Object v = partial.opt(k);
                     if (def instanceof Boolean) {

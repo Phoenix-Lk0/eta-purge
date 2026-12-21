@@ -108,11 +108,6 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         try {
-            PurgeApp app = PurgeApp.get();
-            if (app != null) app.retryServiceBinding();
-        } catch (Throwable ignored) {
-        }
-        try {
             IntentFilter filter = new IntentFilter(PurgeConfig.ACTION_STATUS);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(statusReceiver, filter, Context.RECEIVER_EXPORTED);
