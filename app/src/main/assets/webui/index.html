@@ -797,27 +797,13 @@ function render(){
   $("uCur").textContent = "v" + (upd.currentVersion || "-");
   $("uLatest").textContent = upd.latestVersion ? ("v" + upd.latestVersion) : "未知";
   $("uChecked").textContent = "最近检查：" + fmtTime(upd.checkedAt);
-  // 更新内容：优先显示"当前已安装版本"的说明（装完新版就能看到自己这版改了什么），
-  // 有新版本时再额外显示新版本说明。两者分开缓存，互不覆盖。
-  const curNotes = (upd.currentNotes || "").trim();
-  const newNotes = (upd.notes || "").trim();
+  const mnotes = (upd.notes || "").trim();
   const mhint = (upd.hint || "").trim();
-  const hasNew = !!(upd.updateAvailable && upd.latestVersion);
-  let notesHtml = "";
-  if (curNotes) {
-    notesHtml += `<b>v${esc(upd.currentVersion || "")} 本版更新内容</b>\n` + esc(curNotes.slice(0, 1500));
-  }
-  if (hasNew) {
-    notesHtml += (notesHtml ? "\n\n" : "")
-      + `<b>v${esc(upd.latestVersion)} 新版本更新内容</b>\n`
-      + (newNotes ? esc(newNotes.slice(0, 1500))
-                  : "<span class=\"muted\">（这次发布没有附说明；可在 Releases 页查看）</span>");
-  }
-  if (!notesHtml) {
-    notesHtml = "<span class=\"muted\">正在获取本版更新内容…（首次打开需要联网）</span>";
-  }
-  if (mhint) notesHtml += `\n<span class="muted">提示：${esc(mhint)}</span>`;
-  $("uModuleNotes").innerHTML = notesHtml;
+  $("uModuleNotes").innerHTML = upd.latestVersion
+    ? `<b>v${esc(upd.latestVersion)} 更新内容</b>\n` + (mnotes ? esc(mnotes.slice(0, 1200)) :
+        "<span class=\"muted\">（这次发布没有附说明；可在 Releases 页查看）</span>")
+      + (mhint ? `\n<span class="muted">提示：${esc(mhint)}</span>` : "")
+    : "";
   // 只保留「更新内容」，不再单独重复一段「发布说明」
   const ec = S.etaChange || {};
   if(ec.pending){
@@ -895,8 +881,17 @@ function renderBackups(list){
 }
 
 function refresh(){
-  S = parse(B.state());
-  render();
+  try {
+    S = parse(B.state());
+    render();
+  } catch(e) {
+    // 桥接不可用/返回异常时不能让页面整体停摆，至少渲染一次占位
+    try {
+      S = S || {};
+      render();
+      toast("读取状态失败：" + e);
+    } catch(e2) {}
+  }
 }
 
 document.querySelectorAll("[data-key],[data-str],[data-num]").forEach(el => {
@@ -919,13 +914,23 @@ function collectConfig(){
   return out;
 }
 
+/* 标签切换：只做 class 增删，不触发任何 JS 桥调用或数据重渲染，
+   避免点击瞬间与 8 秒轮询撞车造成卡顿。 */
+const TAB_KEY = "etapurge_tab";
+function activateTab(name){
+  if(!name) return;
+  const target = document.getElementById("tab-" + name);
+  if(!target) return;
+  document.querySelectorAll("nav button").forEach(x => {
+    x.classList.toggle("on", x.getAttribute("data-tab") === name);
+  });
+  document.querySelectorAll("section").forEach(s => {
+    s.classList.toggle("on", s.id === "tab-" + name);
+  });
+  try { localStorage.setItem(TAB_KEY, name); } catch(e) {}
+}
 document.querySelectorAll("nav button").forEach(b => {
-  b.onclick = () => {
-    document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
-    b.classList.add("on");
-    document.querySelectorAll("section").forEach(s => s.classList.remove("on"));
-    $("tab-" + b.getAttribute("data-tab")).classList.add("on");
-  };
+  b.onclick = () => activateTab(b.getAttribute("data-tab"));
 });
 
 $("btnRefresh").onclick = () => { B.refreshHookStatus(); refresh(); toast("已刷新"); };
@@ -1120,26 +1125,26 @@ $("fAutoRule").addEventListener("change", () => {
 window.onHookStatus = () => refresh();
 
 refresh();
-// 主动拉取"本版更新内容"：不依赖是否点过检查更新，也不依赖是否存在新版本
-(function loadCurrentNotes(){
-  try {
-    const r = parse(B.currentReleaseNotes());
-    if (r && r.ok && r.notes) {
-      S.update = S.update || {};
-      S.update.currentNotes = r.notes;
-      S.update.currentNotesTag = r.tag || "";
-      if (r.hint) S.update.hint = r.hint;
-      render();
-    }
-  } catch(e) { /* 断网时静默，保留占位提示 */ }
-})();
 try {
   updateStorageLine(B.hasAllFilesAccess && B.hasAllFilesAccess());
   const hr = parse(B.refreshHookStatus());
   if(hr && hr.hooks){ S.hooks = hr.hooks; render(); }
   updateStorageLine(hr && hr.storageAccess);
 } catch(e) { toast("JS 桥不可用：" + e); }
-setInterval(refresh, 8000);
+/* 轮询：页面不可见或正在滚动/触摸时跳过，避免与用户操作抢占 JS 线程。
+   B.state() 是跨进程同步调用，密集触发会让点击明显变卡。 */
+let __lastTouch = 0;
+["touchstart","touchend","scroll","pointerdown"].forEach(ev => {
+  window.addEventListener(ev, () => { __lastTouch = Date.now(); }, { passive: true });
+});
+function safeRefresh(){
+  try {
+    if(document.hidden) return;
+    if(Date.now() - __lastTouch < 1500) return;   // 用户刚操作过，让出这一轮
+    refresh();
+  } catch(e) {}
+}
+setInterval(safeRefresh, 8000);
 </script>
 </body>
 </html>

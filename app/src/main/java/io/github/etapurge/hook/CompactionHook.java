@@ -37,6 +37,7 @@ public final class CompactionHook {
 
     private static boolean shouldGuard(Throwable failure) {
         SharedPreferences prefs = HookRuntime.prefs();
+        if (!PurgeConfig.getBool(prefs, PurgeConfig.KEY_MASTER)) return false;
         if (!PurgeConfig.enabled(prefs, PurgeConfig.KEY_COMPACTION_GUARD)) return false;
         if (Thread.currentThread().isInterrupted()) return false;
         String cls = failure.getClass().getName().toLowerCase();

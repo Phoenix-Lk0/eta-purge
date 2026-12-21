@@ -19,6 +19,10 @@ public final class RuleStore {
     public static final String FILE_NAME = "rules.json";
     private static final String LEGACY_NAME = "etapurge-rules.json";
     private static final String[] DIRS = {
+            // 注入进程跑在 Eta uid 下，只能写 Eta 自己的外部目录；
+            // 这里必须把该目录排在前面，否则永远命中模块目录里的旧快照。
+            "/sdcard/Android/data/io.github.mangi.eta/files",
+            "/storage/emulated/0/Android/data/io.github.mangi.eta/files",
             ConfigSync.SHARED_CONFIG_DIR,
             ConfigSync.SHARED_CONFIG_DIR_ALT,
             "/sdcard/io.github.etapurge",
@@ -44,10 +48,36 @@ public final class RuleStore {
         }
     }
 
+    /**
+     * 规则文件指纹。调用方（PatchTable.items / PatchEngine.flags）在每条消息
+     * 处理时都会触发，而 existingFile() 要对 6 个目录做 exists() 探测。
+     * 这里加 500ms 结果缓存，避免高频 stat 拖慢注入进程。
+     */
+    private static volatile long cachedStamp = 0L;
+    private static volatile long cachedStampAt = 0L;
+    private static final long STAMP_TTL_MS = 500L;
+
     public static long stamp() {
-        File f = existingFile();
-        if (f == null) return 0L;
-        return f.lastModified() * 31L + f.length();
+        long now = System.currentTimeMillis();
+        long at = cachedStampAt;
+        if (at != 0L && now - at < STAMP_TTL_MS && now >= at) {
+            return cachedStamp;
+        }
+        long v = 0L;
+        try {
+            File f = existingFile();
+            if (f != null) v = f.lastModified() * 31L + f.length();
+        } catch (Throwable ignored) {
+            v = 0L;
+        }
+        cachedStamp = v;
+        cachedStampAt = now;
+        return v;
+    }
+
+    /** 写入/覆盖规则后主动失效缓存，保证立即生效。 */
+    public static void invalidateStamp() {
+        cachedStampAt = 0L;
     }
 
     public static boolean hasOverride() {
@@ -67,6 +97,7 @@ public final class RuleStore {
                     os.write(bytes);
                     os.flush();
                 }
+                invalidateStamp();
                 return true;
             } catch (Throwable ignored) {
             }

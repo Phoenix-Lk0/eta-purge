@@ -82,9 +82,11 @@ public final class ConfigSync {
     }
 
     /** 模块自有目录：/sdcard/<包名>；配置名固定为 config.json。 */
-    public static final String SHARED_CONFIG_DIR = "/sdcard/io.github.etapurge";
+    public static final String SHARED_CONFIG_DIR = "/sdcard/Android/data/io.github.etapurge/files";
+    public static final String SHARED_CONFIG_DIR_ALT = "/storage/emulated/0/Android/data/io.github.etapurge/files";
     public static final String SHARED_CONFIG_NAME = "config.json";
-    public static final String LEGACY_CONFIG_DIR = "/sdcard/Download/DSH-Go";
+    public static final String LEGACY_CONFIG_DIR = "/sdcard/io.github.etapurge";
+    public static final String LEGACY_CONFIG_DIR_OLD = "/sdcard/Download/DSH-Go";
     public static final String LEGACY_CONFIG_NAME = "etapurge-config.json";
 
     /** 写入顺序：模块目录 → 应用外部目录（无需权限，Eta 可读）→ MediaStore（旧目录兜底）。 */
@@ -92,6 +94,9 @@ public final class ConfigSync {
         File primary = new File(SHARED_CONFIG_DIR);
         if (!primary.exists()) primary.mkdirs();
         if (primary.canWrite()) return new File(primary, SHARED_CONFIG_NAME);
+        File alt = new File(SHARED_CONFIG_DIR_ALT);
+        if (!alt.exists()) alt.mkdirs();
+        if (alt.canWrite()) return new File(alt, SHARED_CONFIG_NAME);
         File ext = ctx.getExternalFilesDir(null);
         if (ext != null) {
             if (!ext.exists()) ext.mkdirs();

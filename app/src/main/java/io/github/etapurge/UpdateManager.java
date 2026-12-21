@@ -73,8 +73,6 @@ public final class UpdateManager {
             o.put("url", p.getString(PurgeConfig.KEY_LATEST_URL, ""));
             o.put("digest", p.getString(PurgeConfig.KEY_LATEST_DIGEST, ""));
             o.put("notes", p.getString(PurgeConfig.KEY_LATEST_NOTES, ""));
-            o.put("currentNotes", p.getString(PurgeConfig.KEY_CURRENT_NOTES, ""));
-            o.put("currentNotesTag", p.getString(PurgeConfig.KEY_CURRENT_NOTES_TAG, ""));
             o.put("hint", p.getString("update_hint", ""));
             o.put("checkedAt", p.getLong(PurgeConfig.KEY_LAST_UPDATE_CHECK, 0L));
             String latest = p.getString(PurgeConfig.KEY_LATEST_VERSION, "");
@@ -424,20 +422,27 @@ public final class UpdateManager {
         params.setSize(apk.length());
         int sessionId = pi.createSession(params);
         PackageInstaller.Session session = pi.openSession(sessionId);
-        try (InputStream in = new FileInputStream(apk);
-             OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            session.fsync(out);
+        try {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent intent = new Intent(ctx, InstallResultReceiver.class);
+            intent.setAction(PurgeConfig.ACTION_INSTALL_RESULT);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent piIntent = PendingIntent.getBroadcast(ctx, 0, intent, flags);
+            session.commit(piIntent.getIntentSender());
+        } finally {
+            // 失败路径也必须关闭，否则 sessionId 泄漏，多次失败后再也创建不了安装会话
+            try {
+                session.close();
+            } catch (Throwable ignored) {
+            }
         }
-        Intent intent = new Intent(ctx, InstallResultReceiver.class);
-        intent.setAction(PurgeConfig.ACTION_INSTALL_RESULT);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-        PendingIntent piIntent = PendingIntent.getBroadcast(ctx, 0, intent, flags);
-        session.commit(piIntent.getIntentSender());
-        session.close();
     }
 
     // ---------------- 网络 ----------------
@@ -464,59 +469,6 @@ public final class UpdateManager {
      * API 限流时的说明兜底：读仓库里的 CHANGELOG.md 对应版本段落。
      * 比抓 HTML 稳，也不会把 Assets / Loading 之类的页面噪声带进来。
      */
-    /**
-     * 拉取"当前已安装版本"自身的 Release 说明。
-     *
-     * <p>checkUpdate() 只在有新版本时才会取 body，导致用户装完新版后更新页
-     * 看不到自己这一版改了什么。这里单独按 tag 取一次并缓存，与"最新版说明"
-     * 分开存放，互不覆盖。</p>
-     */
-    public static JSONObject fetchCurrentReleaseNotes(Context ctx) {
-        JSONObject out = new JSONObject();
-        try {
-            String repo = repo(ctx);
-            String cur = currentVersion(ctx);
-            String tag = "v" + cur;
-            SharedPreferences p = upd(ctx);
-            String cachedTag = p.getString(PurgeConfig.KEY_CURRENT_NOTES_TAG, "");
-            String cached = p.getString(PurgeConfig.KEY_CURRENT_NOTES, "");
-            if (tag.equals(cachedTag) && !cached.isEmpty()) {
-                out.put("ok", true);
-                out.put("tag", tag);
-                out.put("notes", cached);
-                out.put("cached", true);
-                return out;
-            }
-            String notes = "";
-            String hint = "";
-            try {
-                String body = httpGet(String.format(Locale.ROOT,
-                        "https://api.github.com/repos/%s/releases/tags/%s", repo, tag));
-                notes = sanitizeNotes(new JSONObject(body).optString("body", ""));
-            } catch (Throwable apiError) {
-                notes = sanitizeNotes(fetchReleaseNotesFromChangelog(repo, cur));
-                hint = "GitHub API 不可用，说明取自仓库 CHANGELOG.md。";
-            }
-            if (!notes.isEmpty()) {
-                upd(ctx).edit()
-                        .putString(PurgeConfig.KEY_CURRENT_NOTES, notes)
-                        .putString(PurgeConfig.KEY_CURRENT_NOTES_TAG, tag)
-                        .apply();
-            }
-            out.put("ok", true);
-            out.put("tag", tag);
-            out.put("notes", notes);
-            out.put("hint", hint);
-        } catch (Throwable t) {
-            try {
-                out.put("ok", false);
-                out.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
-            } catch (Throwable ignored) {
-            }
-        }
-        return out;
-    }
-
     private static String fetchReleaseNotesFromChangelog(String repo, String version) {
         try {
             if (version == null || version.isEmpty()) return "";

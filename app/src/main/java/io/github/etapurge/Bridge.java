@@ -29,9 +29,12 @@ import io.github.libxposed.service.XposedService;
 /** WebUI 的 JS 桥。所有方法都在 WebView 的 JavaBridge 线程执行，可做网络操作。 */
 public class Bridge {
     private final Context ctx;
+    /** 保留 Activity 引用用于 finish()；getApplicationContext() 会丢掉 Activity 身份。 */
+    private final Activity activity;
 
     public Bridge(Context ctx) {
         this.ctx = ctx.getApplicationContext();
+        this.activity = ctx instanceof Activity ? (Activity) ctx : null;
     }
 
     private String ok() {
@@ -46,13 +49,18 @@ public class Bridge {
     @JavascriptInterface
     public String state() {
         JSONObject out = new JSONObject();
+        // 每一项独立 try：单个子系统异常不能拖垮整份状态，
+        // 否则 WebUI 首屏会拿到只有 error 字段的对象，渲染成全空白。
         try {
             JSONObject module = new JSONObject();
             module.put("packageName", ctx.getPackageName());
             module.put("versionName", UpdateManager.currentVersion(ctx));
             module.put("versionCode", versionCode(ctx));
             out.put("module", module);
+        } catch (Throwable ignored) {
+        }
 
+        try {
             JSONObject eta = new JSONObject();
             PackageInfo etaInfo = null;
             try {
@@ -63,19 +71,28 @@ public class Bridge {
             eta.put("versionName", etaInfo == null ? "" : String.valueOf(etaInfo.versionName));
             eta.put("versionCode", etaInfo == null ? 0L : etaInfo.getLongVersionCode());
             out.put("eta", eta);
+        } catch (Throwable ignored) {
+        }
 
-            out.put("lsposed", lsposedJson());
-            out.put("config", ConfigSync.snapshot(ctx));
-            out.put("patches", PatchTable.toJson());
-            out.put("patchCount", PatchTable.items().size());
-            out.put("update", updateJson());
-            out.put("upstream", UpstreamManager.status(ctx));
-            out.put("etaChange", UpdateManager.etaChange(ctx));
-            out.put("installResult", installResultJson());
+        try { out.put("lsposed", lsposedJson()); } catch (Throwable ignored) { }
+        try { out.put("config", ConfigSync.snapshot(ctx)); } catch (Throwable ignored) { }
+        try { out.put("patches", PatchTable.toJson()); } catch (Throwable ignored) { }
+        try { out.put("patchCount", PatchTable.items().size()); } catch (Throwable ignored) { }
+        try { out.put("update", updateJson()); } catch (Throwable ignored) { }
+        try { out.put("upstream", UpstreamManager.status(ctx)); } catch (Throwable ignored) { }
+        try { out.put("etaChange", UpdateManager.etaChange(ctx)); } catch (Throwable ignored) { }
+        try { out.put("installResult", installResultJson()); } catch (Throwable ignored) { }
+
+        try {
             SharedPreferences st = ctx.getSharedPreferences(PurgeConfig.PREFS_STATUS, Context.MODE_PRIVATE);
-            String latest = st.getString("latest", "");
+            String latest = null;
+            try {
+                Object raw = st.getAll().get("latest");
+                latest = raw instanceof String ? (String) raw : null;
+            } catch (Throwable ignored) {
+            }
             JSONObject hooks = new JSONObject();
-            if (!latest.isEmpty()) {
+            if (latest != null && !latest.isEmpty()) {
                 try {
                     hooks = new JSONObject(latest);
                 } catch (Throwable ignored) {
@@ -88,15 +105,12 @@ public class Bridge {
             }
             out.put("hooks", hooks);
             out.put("hooksAt", st.getLong("latestAt", 0L));
-            out.put("hookStatusFile", statusCandidates());
-            out.put("backups", BackupManager.list(ctx));
-            out.put("device", deviceJson());
-        } catch (Throwable t) {
-            try {
-                out.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
-            } catch (Throwable ignored) {
-            }
+        } catch (Throwable ignored) {
         }
+
+        try { out.put("hookStatusFile", statusCandidates()); } catch (Throwable ignored) { }
+        try { out.put("backups", BackupManager.list(ctx)); } catch (Throwable ignored) { }
+        try { out.put("device", deviceJson()); } catch (Throwable ignored) { }
         return out.toString();
     }
 
@@ -195,8 +209,17 @@ public class Bridge {
     @JavascriptInterface
     public void exitApp() {
         try {
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).finish();
+            if (activity != null) {
+                // 必须回主线程 finish，否则可能抛 CalledFromWrongThreadException
+                activity.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            activity.finish();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
             } else {
                 Intent i = new Intent(Intent.ACTION_MAIN);
                 i.addCategory(Intent.CATEGORY_HOME);
@@ -235,12 +258,6 @@ public class Bridge {
     @JavascriptInterface
     public String checkUpdate() {
         return UpdateManager.check(ctx, true).toString();
-    }
-
-    /** 打开更新页时取"当前已安装版本"的说明，不必等有新版本。 */
-    @JavascriptInterface
-    public String currentReleaseNotes() {
-        return UpdateManager.fetchCurrentReleaseNotes(ctx).toString();
     }
 
     @JavascriptInterface
@@ -447,7 +464,7 @@ public class Bridge {
                         new Handler(Looper.getMainLooper()), Activity.RESULT_CANCELED, null, null);
             } catch (Throwable ignored) {
             }
-            latch.await(1800, TimeUnit.MILLISECONDS);
+            latch.await(900, TimeUnit.MILLISECONDS);
 
             // 兼容非有序接收器：再发一条普通广播，让 Hook 进程写文件
             try {
@@ -468,8 +485,11 @@ public class Bridge {
                 }
             }
             if (got == null) {
-                // 等文件 mtime 变化（Hook 进程写文件是异步的）
-                for (int i = 0; i < 12 && got == null; i++) {
+                // 等文件 mtime 变化（Hook 进程写文件是异步的）。
+                // 注意：这里跑在 WebView 的 JavaBridge 线程上，任何 sleep 都会
+                // 直接阻塞 JS 调用队列，导致 WebUI 点击无响应甚至"卡死"。
+                // 因此总等待上限压到 ~450ms，足够覆盖正常的文件落盘延迟。
+                for (int i = 0; i < 3 && got == null; i++) {
                     try {
                         Thread.sleep(150);
                     } catch (InterruptedException ignored) {
@@ -477,7 +497,7 @@ public class Bridge {
                     }
                     long now = statusFileMtime();
                     JSONObject f = readStatusFile();
-                    if (f != null && (now != before || i > 4)) {
+                    if (f != null && (now != before || i > 1)) {
                         got = f;
                         source = "file";
                     }

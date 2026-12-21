@@ -16,6 +16,8 @@
 
 - 模块包名：`io.github.etapurge`
 - 目标：Eta 4.0.2（Android 14+，libxposed API 102）
+- 当前版本：`1.8.0`
+- 作者：`dfkcj`
 
 ## 功能
 
@@ -107,6 +109,16 @@ git push origin v1.7.0
 本项目仅供在**你拥有或已获授权**的设备上使用；按「现状」提供，不附带任何担保，使用后果由使用者自行承担。
 请遵守当地法律与模型服务商条款，不得用于攻击他人系统、侵犯隐私或违法用途。
 本项目非官方，与 Eta、dsh-purge 无隶属关系。完整条款见 [`DISCLAIMER.md`](DISCLAIMER.md)。
+
+## 反馈
+
+1.8.0 是功能定型版本，后续不再频繁迭代，仅在必要时不定期更新。遇到问题欢迎联系：
+
+- 酷安：<https://www.coolapk.com/u/20048075>
+- GitHub：<https://github.com/dfkcj>
+- 提交 Issue：<https://github.com/dfkcj/eta-purge/issues>
+
+反馈时请附上：手机型号、Android 版本、Eta 版本、模块版本，以及状态页「导出诊断」的内容。
 
 ## 许可
 

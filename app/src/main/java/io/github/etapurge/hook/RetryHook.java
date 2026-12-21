@@ -138,10 +138,16 @@ public final class RetryHook {
             return invoker.invoke(chain.getThisObject(), retryArgs);
         } catch (java.lang.reflect.InvocationTargetException ite) {
             Throwable cause = ite.getCause();
-            if (cause instanceof Throwable) throw cause;
+            // cause 的静态类型就是 Throwable，instanceof 恒为 true；
+            // 但 cause 可能为 null，此时 throw null 会变成 NPE 把真实异常吞掉。
+            if (cause != null) throw cause;
             throw ite;
         } finally {
-            DEPTH.set(depth);
+            if (depth == 0) {
+                DEPTH.remove();   // 线程池复用线程时不能残留非零值
+            } else {
+                DEPTH.set(depth);
+            }
         }
     }
 

@@ -13,7 +13,9 @@ def main():
         return 0
     for block in re.split(r"^## ", text, flags=re.M)[1:]:
         title = block.splitlines()[0].strip()
-        version = title.split()[0].lstrip("v")
+        # 标题可能带后缀，如 "1.8.0（最终版）"，只取开头的版本号部分
+        m = re.match(r"v?(\d+(?:\.\d+)*)", title)
+        version = m.group(1) if m else title.split()[0].lstrip("v")
         if version == want:
             print("## " + block.strip())
             return 0

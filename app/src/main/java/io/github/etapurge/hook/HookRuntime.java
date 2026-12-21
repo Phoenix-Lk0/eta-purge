@@ -568,8 +568,18 @@ public final class HookRuntime {
     }
 
     /** 向模块 WebUI 广播本次注入进程的状态。 */
+    /** 状态落盘节流：writeStatusFile 内含 fsync，每次注入都写会造成明显 I/O 抖动。 */
+    private static final java.util.concurrent.atomic.AtomicLong LAST_PERSIST =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+    private static final long PERSIST_MIN_MS = 2000L;
+
     public static void broadcastStatus() {
-        writeStatusFile();
+        // 落盘按 2 秒节流；广播本身很轻，保持每次发送以保证 UI 实时性。
+        long now = System.currentTimeMillis();
+        long last = LAST_PERSIST.get();
+        if (now - last >= PERSIST_MIN_MS && LAST_PERSIST.compareAndSet(last, now)) {
+            writeStatusFile();
+        }
         try {
             Context c = hostContext;
             if (c == null) {

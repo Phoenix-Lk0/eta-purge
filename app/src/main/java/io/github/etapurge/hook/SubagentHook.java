@@ -43,6 +43,7 @@ public final class SubagentHook {
                     try {
                         SharedPreferences prefs = HookRuntime.prefs();
                         if (!guardBypassAvailable) return result;
+                        if (!PurgeConfig.getBool(prefs, PurgeConfig.KEY_MASTER)) return result;
                         if (!PurgeConfig.enabled(prefs, PurgeConfig.KEY_SUBAGENT_DEPTH_ENABLED)) return result;
                         if (result instanceof String) {
                             String s = (String) result;
@@ -84,6 +85,7 @@ public final class SubagentHook {
                     Object result = chain.proceed();
                     try {
                         SharedPreferences prefs = HookRuntime.prefs();
+                        if (!PurgeConfig.getBool(prefs, PurgeConfig.KEY_MASTER)) return result;
                         if (!PurgeConfig.enabled(prefs, PurgeConfig.KEY_SUBAGENT_DEPTH_ENABLED)) return result;
                         java.util.List<Object> args = chain.getArgs();
                         if (args.size() >= 1 && args.get(0) instanceof String) {

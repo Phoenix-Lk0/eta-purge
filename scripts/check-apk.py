@@ -60,10 +60,9 @@ def main():
         for line in ["minApiVersion=102", "targetApiVersion=102"]:
             if line not in prop:
                 errors.append(f"module.prop 缺少 {line}")
-        # staticScope=false + scope.list：LSPosed 会把 scope.list 当作"推荐作用域"
-        # 展示，用户仍可自行调整；staticScope=true 则会锁死用户选择。
-        if "staticScope=false" not in prop:
-            errors.append("module.prop 不是 staticScope=false（应保留用户可调）")
+        # staticScope=true + scope.list：LSPosed 锁定作用域，只能且默认勾选这些项。
+        if "staticScope=true" not in prop:
+            errors.append("module.prop 不是 staticScope=true（静态作用域要求锁定）")
         for meta in ("name", "description", "author", "version", "versionCode"):
             if not re.search(rf"(?m)^{meta}=", prop):
                 errors.append(f"module.prop 缺少 {meta}=（LSPosed 列表显示不全）")
@@ -92,7 +91,7 @@ def main():
         for e in errors:
             print("  [FAIL]", e)
         return 1
-    print("  [OK] 结构、Xposed 元数据、关键 dex 符号全部存在（staticScope=false 已校验）")
+    print("  [OK] 结构、Xposed 元数据、关键 dex 符号全部存在（staticScope=true 已校验）")
     return 0
 
 

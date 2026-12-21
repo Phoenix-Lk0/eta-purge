@@ -18,7 +18,13 @@ public class InstallResultReceiver extends BroadcastReceiver {
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            // API 33 起必须用类型化重载，旧重载在 targetSdk 33+ 上不再返回数据
+            Intent confirm;
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+            } else {
+                confirm = (Intent) intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            }
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try {

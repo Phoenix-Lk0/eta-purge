@@ -28,6 +28,7 @@ public final class PermissionHook {
                     Object result = chain.proceed();
                     try {
                         SharedPreferences prefs = HookRuntime.prefs();
+                        if (!PurgeConfig.getBool(prefs, PurgeConfig.KEY_MASTER)) return result;
                         if (!PurgeConfig.enabled(prefs, PurgeConfig.KEY_PERMISSION_RELAX)) return result;
                         Object relaxed = allTrue(result);
                         return relaxed != null ? relaxed : result;

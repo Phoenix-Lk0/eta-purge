@@ -25,14 +25,14 @@ public class PurgeApp extends Application implements XposedServiceHelper.OnServi
         super.onCreate();
         instance = this;
         try {
-            java.io.InputStream in = getAssets().open("default_prompt.txt");
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            in.close();
-            PurgeConfig.setDefaultPromptText(
-                    new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            try (java.io.InputStream in = getAssets().open("default_prompt.txt");
+                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                PurgeConfig.setDefaultPromptText(
+                        new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            }
         } catch (Throwable ignored) {
         }
         PatchTable.loadFromAssets(this);

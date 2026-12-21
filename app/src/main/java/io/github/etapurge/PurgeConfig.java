@@ -35,8 +35,8 @@ public final class PurgeConfig {
     public static final String PREFS_UPDATE = "eta_purge_update";
     public static final String PREFS_STATUS = "eta_purge_status";
 
-    public static final String MODULE_VERSION_NAME = "1.7.8";
-    public static final int MODULE_VERSION_CODE = 33;
+    public static final String MODULE_VERSION_NAME = "1.8.0";
+    public static final int MODULE_VERSION_CODE = 35;
     public static final String DEFAULT_UPDATE_REPO = "dfkcj/eta-purge";
     /** 更新仓库固定为此仓库，WebUI 只读，防止被改成其他仓库。 */
     public static final String FIXED_UPDATE_REPO = DEFAULT_UPDATE_REPO;
@@ -81,9 +81,6 @@ public final class PurgeConfig {
     public static final String KEY_LATEST_URL = "update_latest_url";
     public static final String KEY_LATEST_DIGEST = "update_latest_digest";
     public static final String KEY_LATEST_NOTES = "update_latest_notes";
-    /** 已安装版本自身的 Release 说明（与"最新版说明"分开缓存，避免互相覆盖）。 */
-    public static final String KEY_CURRENT_NOTES = "update_current_notes";
-    public static final String KEY_CURRENT_NOTES_TAG = "update_current_notes_tag";
     public static final String KEY_LAST_ETA_VERSION_CODE = "last_eta_version_code";
     public static final String KEY_LAST_ETA_VERSION_NAME = "last_eta_version_name";
 
