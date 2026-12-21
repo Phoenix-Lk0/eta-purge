@@ -1,0 +1,105 @@
+# Eta Purge
+
+面向 [Eta](https://github.com/Mangi-11/Eta)（`io.github.mangi.eta`）的 LSPosed 模块：
+给 Eta 注入破甲提示词与 56 项文本清洗规则，并提供拒绝重试、压缩兜底、内置状态页与自更新。
+
+- 模块包名：`io.github.etapurge`
+- 目标：Eta 4.0.2（Android 14+，libxposed API 102）
+
+## 功能
+
+| 能力 | 说明 |
+| --- | --- |
+| 提示词注入 | 额外 system 消息，附破甲稿 + 规则段 + 尾部强化 |
+| 56 项清洗 | 按 Eta 提示词文本逐条清洗（身份、角色边界、原则、GUI、终端、记忆等），可逐项开关 |
+| 请求级注入 | 在最终模型请求上再注入一次，作为独立保险点 |
+| 拒绝 / 空回复重试 | 识别拒答或空回复后带引导重试一次 |
+| 压缩兜底 | 上下文压缩失败时保持原上下文继续（默认关闭） |
+| 运行权限放宽 | 工具权限策略全放开（默认关闭，系统权限仍需自行授予） |
+| 自更新 | 读取本仓库 Releases，校验后提交系统安装 |
+| 状态页 | 锚点解析、Hook 状态、补丁命中数、诊断导出 |
+| 自适配 | Eta 升级后重新生成锚点映射，无需重编模块 |
+
+## 安装
+
+1. 在 Releases 下载最新的 `etapurge-<版本>.apk`。
+2. 安装后在 LSPosed 中启用 **Eta Purge**，作用域勾选 `io.github.mangi.eta`。
+3. 强停 Eta 再打开，然后打开 Eta Purge 查看状态。
+
+未连接 LSPosed 服务通道也**不影响使用**：配置与状态走共享文件同步。
+
+## 使用
+
+首次启动会弹出免责声明：需等待 10 秒后才能点「同意」；之后每次打开会再次弹出（无需等待），
+勾选「不再弹出」后再同意即可不再提示。条款见 [`DISCLAIMER.md`](DISCLAIMER.md)。
+
+- **集成**：总开关、提示词、补丁、重试、兜底、权限等，改完点「保存配置」。
+- **清洗 56**：56 项规则分组显示，可见「命中 / 已覆盖 / 本段未出现」，可单独关闭。
+- **更新**：显示当前与最新版本、该版本更新内容，支持检查与下载安装。
+- **备份**：配置快照与一键回滚。
+- **状态**：锚点来源、Hook 安装情况、补丁命中统计、导出诊断包。
+
+运行时文件位置（应用私有目录之外）：
+
+```
+/sdcard/Android/data/io.github.etapurge/files/config.json        配置（UI 写、注入进程读）
+/sdcard/Android/data/io.github.etapurge/files/targets.json       锚点覆盖（可选）
+/sdcard/Android/data/io.github.etapurge/files/hook-status.json   注入进程状态
+/sdcard/Android/data/io.github.etapurge/files/hook.log           注入进程日志
+```
+
+旧版本文件（含 sdcard 根目录与 Download 下的旧位置）会在启动时自动迁移过来，迁移后清理旧目录。
+
+## Eta 升级后
+
+Eta 升级导致锚点漂移时，不需要重编模块：
+
+```sh
+pip install androguard
+python3 tools/reanchor.py <eta-base.apk> --out /sdcard/Android/data/io.github.etapurge/files/targets.json
+```
+
+然后强停并重开 Eta。目标缺失时模块也会自动生成 `repair.sh` 与 `repair.md`，直接执行即可。
+细节见 [`SELF-ADAPT.md`](SELF-ADAPT.md)。
+
+## 构建
+
+### GitHub Actions
+
+打 tag 自动构建并发布 Release：
+
+```sh
+git tag v1.7.0
+git push origin v1.7.0
+```
+
+发布前需在 **Settings → Secrets and variables → Actions** 添加：
+
+| Secret | 说明 |
+| --- | --- |
+| `ETAPURGE_KEYSTORE_BASE64` | 签名密钥文件的 base64（`base64 -w0 <keystore>`） |
+| `ETAPURGE_STORE_PASSWORD` | 密钥库口令 |
+| `ETAPURGE_KEY_ALIAS` | 密钥别名 |
+| `ETAPURGE_KEY_PASSWORD` | 密钥口令 |
+
+未配置密钥时工作流会直接失败，不会发布签名不一致的包。
+
+### 本地
+
+```sh
+# 方式一：Gradle（需要 Android SDK 35 与 JDK 17）
+./gradlew :app:assembleDebug
+
+# 方式二：脚本构建（无需 Gradle，依赖见 scripts/fetch-libs.sh）
+./scripts/build-local.sh
+```
+
+## 免责声明
+
+本项目仅供在**你拥有或已获授权**的设备上使用；按「现状」提供，不附带任何担保，使用后果由使用者自行承担。
+请遵守当地法律与模型服务商条款，不得用于攻击他人系统、侵犯隐私或违法用途。
+本项目非官方，与 Eta、dsh-purge 无隶属关系。完整条款见 [`DISCLAIMER.md`](DISCLAIMER.md)。
+
+## 许可
+
+MIT，见 [`LICENSE`](LICENSE)。第三方组件与致谢见 [`NOTICE.md`](NOTICE.md)。
