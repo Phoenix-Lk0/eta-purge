@@ -237,6 +237,12 @@ public class Bridge {
         return UpdateManager.check(ctx, true).toString();
     }
 
+    /** 打开更新页时取"当前已安装版本"的说明，不必等有新版本。 */
+    @JavascriptInterface
+    public String currentReleaseNotes() {
+        return UpdateManager.fetchCurrentReleaseNotes(ctx).toString();
+    }
+
     @JavascriptInterface
     public String clearEtaChange() {
         UpdateManager.clearEtaChange(ctx);
