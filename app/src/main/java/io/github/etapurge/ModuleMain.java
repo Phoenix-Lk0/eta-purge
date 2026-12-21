@@ -52,6 +52,8 @@ public class ModuleMain extends XposedModule {
         } catch (Throwable t) {
             log(Log.WARN, TAG, "early status failed: " + t.getClass().getSimpleName());
         }
+        // 兜底：此刻目录/Context 可能都还没就绪，延迟再落一次盘，保证状态文件一定有内容
+        HookRuntime.scheduleStatusWrite();
         log(Log.INFO, TAG, "loaded process=" + process + " framework=" + getFrameworkName()
                 + " api=" + getApiVersion());
     }

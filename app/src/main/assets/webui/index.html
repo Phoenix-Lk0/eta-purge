@@ -737,10 +737,15 @@ function render(){
 
   if(S.hooks && S.hooks.reportedAt){
     const err = S.hooks.installError ? `<div class="bad small" style="margin-top:6px">安装异常：${esc(S.hooks.installError)}</div>` : "";
+    const vSrc = S.hooks.moduleVersionSource === "fallback"
+      ? `<span class="warn small">（版本号来自编译期常量，非实测）</span>` : "";
+    const wErr = S.hooks.statusWriteError
+      ? `<div class="bad small" style="margin-top:6px">状态文件写入失败：${esc(S.hooks.statusWriteError)}</div>` : "";
     $("processLine").innerHTML =
       `进程 <span class="mono">${esc(S.hooks.process)}</span> · pid ${esc(S.hooks.pid)} · ` +
+      `模块 ${esc(S.hooks.moduleVersionName || "?")} (${esc(S.hooks.moduleVersionCode)})${vSrc} · ` +
       `目标 ${esc(S.hooks.targetVersionName || "?")} (${esc(S.hooks.targetVersionCode)}) · ` +
-      `上下文 ${esc(S.hooks.contextSource || "无")} · 上报 ${esc(fmtTime(S.hooks.reportedAt))}` + err;
+      `上下文 ${esc(S.hooks.contextSource || "无")} · 上报 ${esc(fmtTime(S.hooks.reportedAt))}` + err + wErr;
   } else if(!(S.lsposed && S.lsposed.bound)){
     $("processLine").innerHTML =
       `配置与状态通过共享文件同步（不依赖 LSPosed 服务通道）。` +

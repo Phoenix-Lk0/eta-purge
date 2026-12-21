@@ -35,8 +35,8 @@ public final class PurgeConfig {
     public static final String PREFS_UPDATE = "eta_purge_update";
     public static final String PREFS_STATUS = "eta_purge_status";
 
-    public static final String MODULE_VERSION_NAME = "1.7.6";
-    public static final int MODULE_VERSION_CODE = 31;
+    public static final String MODULE_VERSION_NAME = "1.7.7";
+    public static final int MODULE_VERSION_CODE = 32;
     public static final String DEFAULT_UPDATE_REPO = "dfkcj/eta-purge";
     /** 更新仓库固定为此仓库，WebUI 只读，防止被改成其他仓库。 */
     public static final String FIXED_UPDATE_REPO = DEFAULT_UPDATE_REPO;

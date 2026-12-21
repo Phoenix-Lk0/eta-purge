@@ -54,23 +54,39 @@ public final class HookRuntime {
     private static volatile String installError = "";
     private static volatile String contextSource = "";
 
-    /** 模块自有目录（根目录 + 包名），配置/状态/日志都写这里。 */
-    public static final String SHARED_ROOT = "/sdcard/io.github.etapurge";
-    /** 旧版本目录，仅作迁移来源与只读兜底。 */
-    public static final String LEGACY_ROOT = "/sdcard/Download/DSH-Go";
+    /* ---- 状态落盘 / 版本来源（字段前置声明，避免后向引用导致初始化顺序歧义） ---- */
+    private static volatile String statusFilePath;
+    private static volatile String statusWriteError = "";
+    private static volatile long lastStatusWriteAt = 0L;
+    private static volatile boolean deferredWriteScheduled;
+    private static volatile String moduleVersionSourceCache = "";
+    private static volatile int moduleVersionCodeCache = -1;
+
+    /** 模块自有目录：应用外部目录，无需额外权限，Eta 有全盘访问可读。 */
+    public static final String SHARED_ROOT = "/sdcard/Android/data/io.github.etapurge/files";
+    public static final String SHARED_ROOT_ALT = "/storage/emulated/0/Android/data/io.github.etapurge/files";
+    /** 目标应用（Eta）的外部目录：注入进程在这里有写权限，状态实际落盘于此。 */
+    public static final String TARGET_FILES_DIR = "/sdcard/Android/data/io.github.mangi.eta/files";
+    public static final String TARGET_FILES_DIR_ALT = "/storage/emulated/0/Android/data/io.github.mangi.eta/files";
+    /** 旧目录 1：sdcard 根下包名目录（迁移来源，只读兼容）。 */
+    public static final String LEGACY_ROOT = "/sdcard/io.github.etapurge";
+    /** 旧目录 2：Download/DSH-Go（更早版本）。 */
+    public static final String LEGACY_ROOT_OLD = "/sdcard/Download/DSH-Go";
     public static final String STATUS_DIR = SHARED_ROOT;
     public static final String STATUS_FILE = STATUS_DIR + "/hook-status.json";
     public static final String LOG_FILE = STATUS_DIR + "/hook.log";
     public static final String CONFIG_FILE = STATUS_DIR + "/config.json";
     /** 旧文件名，用于首次迁移。 */
-    public static final String LEGACY_STATUS_FILE = LEGACY_ROOT + "/etapurge-hook-status.json";
-    public static final String LEGACY_LOG_FILE = LEGACY_ROOT + "/etapurge-hook.log";
-    public static final String LEGACY_CONFIG_FILE = LEGACY_ROOT + "/etapurge-config.json";
+    public static final String LEGACY_STATUS_FILE = LEGACY_ROOT + "/hook-status.json";
+    public static final String LEGACY_LOG_FILE = LEGACY_ROOT + "/hook.log";
+    public static final String LEGACY_CONFIG_FILE = LEGACY_ROOT + "/config.json";
 
     /** 依次尝试的候选目录（新目录 → 应用外部目录 → 旧目录）。 */
     public static java.util.List<String> candidateDirs() {
         java.util.List<String> out = new java.util.ArrayList<>();
-        out.add(SHARED_ROOT);
+        // 注入进程跑在目标应用（Eta）的 uid 下，Android scoped storage 不允许它
+        // 在 io.github.etapurge 的外部目录里创建/写入文件。因此首选目标应用自己的
+        // getExternalFilesDir()，模块 UI 侧按同一路径读取。
         try {
             Context c = hostContext;
             if (c != null) {
@@ -79,7 +95,12 @@ public final class HookRuntime {
             }
         } catch (Throwable ignored) {
         }
+        out.add(TARGET_FILES_DIR);
+        out.add(TARGET_FILES_DIR_ALT);
+        out.add(SHARED_ROOT);
+        out.add(SHARED_ROOT_ALT);
         out.add(LEGACY_ROOT);
+        out.add(LEGACY_ROOT_OLD);
         return out;
     }
 
@@ -118,6 +139,20 @@ public final class HookRuntime {
             moveIfLegacy(LEGACY_STATUS_FILE, new File(dir, "hook-status.json").getAbsolutePath());
             moveIfLegacy(LEGACY_LOG_FILE, new File(dir, "hook.log").getAbsolutePath());
             moveIfLegacy(LEGACY_CONFIG_FILE, new File(dir, "config.json").getAbsolutePath());
+            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-hook-status.json", new File(dir, "hook-status.json").getAbsolutePath());
+            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-hook.log", new File(dir, "hook.log").getAbsolutePath());
+            moveIfLegacy(LEGACY_ROOT_OLD + "/etapurge-config.json", new File(dir, "config.json").getAbsolutePath());
+            deleteIfEmpty(LEGACY_ROOT);
+            deleteIfEmpty(LEGACY_ROOT_OLD);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void deleteIfEmpty(String dirPath) {
+        try {
+            File dir = new File(dirPath);
+            String[] kids = dir.list();
+            if (kids != null && kids.length == 0) dir.delete();
         } catch (Throwable ignored) {
         }
     }
@@ -303,6 +338,8 @@ public final class HookRuntime {
         registerStatusReceiver();
         broadcastStatus();
         writeStatusFile();
+        // adoptContext 早期写状态可能因为目录还没就绪而失败，排一次延迟重试兜底
+        if (!statusWriteError.isEmpty()) scheduleStatusWrite();
     }
 
     public static long startedAt() {
@@ -354,31 +391,50 @@ public final class HookRuntime {
                 "hook " + id + " " + state + (detail == null ? "" : " (" + detail + ")"), null);
     }
 
+    /** 版本号来源：verified（从 PackageManager 查到）/ fallback（退回编译期常量）。 */
+    public static String moduleVersionSource() {
+        moduleVersionName();
+        return moduleVersionSourceCache;
+    }
+
     public static String moduleVersionName() {
         // ApplicationInfo 不带 versionName，需通过 PackageManager 查询；在注入进程里
         // getModuleApplicationInfo() 通常可用，versionName 从包信息读取失败时回退常量。
         try {
-            if (module != null) {
-                Context c = hostContext;
-                if (c != null) {
-                    PackageInfo pi = c.getPackageManager().getPackageInfo("io.github.etapurge", 0);
+            Context c = hostContext;
+            if (c != null) {
+                PackageInfo pi = c.getPackageManager().getPackageInfo("io.github.etapurge", 0);
+                if (pi != null) {
+                    moduleVersionCodeCache = (int) pi.getLongVersionCode();
+                    moduleVersionSourceCache = "verified";
                     if (pi.versionName != null) return pi.versionName;
+                    return String.valueOf(moduleVersionCodeCache);
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            appendLogFile(Log.WARN, "moduleVersionName query failed: " + t.getClass().getSimpleName(), null);
         }
+        // 查不到时用编译期常量兜底，但必须标记来源，否则会被误读成"装着旧版本"
+        moduleVersionSourceCache = "fallback";
         return PurgeConfig.MODULE_VERSION_NAME;
     }
 
     public static int moduleVersionCode() {
+        if (moduleVersionCodeCache > 0) return moduleVersionCodeCache;
         try {
             Context c = hostContext;
             if (c != null) {
                 PackageInfo pi = c.getPackageManager().getPackageInfo("io.github.etapurge", 0);
-                return (int) pi.getLongVersionCode();
+                if (pi != null) {
+                    int code = (int) pi.getLongVersionCode();
+                    moduleVersionCodeCache = code;
+                    moduleVersionSourceCache = "verified";
+                    return code;
+                }
             }
         } catch (Throwable ignored) {
         }
+        moduleVersionSourceCache = "fallback";
         return PurgeConfig.MODULE_VERSION_CODE;
     }
 
@@ -485,6 +541,10 @@ public final class HookRuntime {
             }
             o.put("hooks", entries);
             o.put("sharedConfigFile", SharedConfig.CONFIG_FILE);
+            o.put("statusFilePath", statusFilePath);
+            o.put("statusWriteError", statusWriteError);
+            o.put("statusWrittenAt", lastStatusWriteAt);
+            o.put("moduleVersionSource", moduleVersionSource());
             o.put("patchHits", io.github.etapurge.hook.PatchEngine.hitsJson());
             o.put("patchTotal", io.github.etapurge.hook.PatchEngine.totalHits());
             o.put("patchScan", io.github.etapurge.hook.PatchEngine.scanStats());
@@ -525,23 +585,93 @@ public final class HookRuntime {
         }
     }
 
-    /** 注入进程尽量把状态写到手机下载目录，供 WebUI 不可用时人工排查。 */
+    /**
+     * 注入进程尽量把状态写到手机下载目录，供 WebUI 不可用时人工排查。
+     *
+     * <p>写失败不能静默：旧实现把异常整个吞掉，结果状态文件停留在上一版本，
+     * 用户看到 moduleVersionName 是旧版本，误判"模块没生效"。现在把失败原因
+     * 同时写进日志和 statusWriteError 字段，状态页可以直接看到。</p>
+     */
     public static void writeStatusFile() {
         try {
+            // 只有主进程是状态权威来源。:voice / :recognition 等辅助进程没有
+            // hostContext，拿不到应用外部目录，会退到 /sdcard/io.github.etapurge
+            // 覆盖主进程写下的正确状态，导致状态页显示错误进程和空 targets。
+            if (!isMainProcess()) {
+                return;
+            }
             String dir = firstWritableDir();
-            if (dir == null) return;
-            File f = new File(dir, "hook-status.json");
+            if (dir == null) {
+                statusWriteError = "no writable dir, candidates=" + candidateDirs();
+                appendLogFile(Log.WARN, "writeStatusFile: " + statusWriteError, null);
+                return;
+            }
+            File target = new File(dir);
+            File f = new File(target, "hook-status.json");
             byte[] data = statusJson().toString(2).getBytes(StandardCharsets.UTF_8);
-            try (FileOutputStream os = new FileOutputStream(f)) {
+            File tmp = new File(target, "hook-status.json.tmp");
+            try (FileOutputStream os = new FileOutputStream(tmp)) {
                 os.write(data);
                 os.flush();
+                try {
+                    os.getFD().sync();
+                } catch (Throwable ignored) {
+                }
+            }
+            // 先写临时文件再改名，避免进程被杀时留下半个 JSON
+            if (!tmp.renameTo(f)) {
+                try (FileOutputStream os = new FileOutputStream(f)) {
+                    os.write(data);
+                    os.flush();
+                }
+                tmp.delete();
             }
             statusFilePath = f.getAbsolutePath();
-        } catch (Throwable ignored) {
+            statusWriteError = "";
+            lastStatusWriteAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            statusWriteError = t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
+            appendLogFile(Log.WARN, "writeStatusFile failed: " + statusWriteError, t);
         }
     }
 
-    private static volatile String statusFilePath = STATUS_FILE;
+    /** 当前注入进程是否为目标主进程（非 :voice / :recognition 等辅助进程）。 */
+    public static boolean isMainProcess() {
+        String p = processName;
+        return p != null && p.equals(PurgeConfig.TARGET_PACKAGE);
+    }
+
+    /** 最近一次状态落盘失败原因；空字符串表示成功。 */
+    public static String statusWriteError() {
+        return statusWriteError;
+    }
+
+    /**
+     * 兜底落盘：把状态写入延迟到进程稳定后执行一次，避免 adoptContext 早期
+     * 写失败后整轮运行都没有状态文件。多次调用只会覆盖，不会堆积任务。
+     */
+
+    public static void scheduleStatusWrite() {
+        if (deferredWriteScheduled) return;
+        deferredWriteScheduled = true;
+        Runnable task = () -> {
+            try {
+                Thread.sleep(1500L);
+            } catch (InterruptedException ignored) {
+            }
+            try {
+                writeStatusFile();
+            } catch (Throwable ignored) {
+            }
+            deferredWriteScheduled = false;
+        };
+        try {
+            new Thread(task, "etapurge-status-write").start();
+        } catch (Throwable t) {
+            deferredWriteScheduled = false;
+        }
+    }
 
     /**
      * 目标缺失时生成一键修复脚本与说明，里面已经带好当前 Eta 的 APK 路径，
@@ -595,11 +725,21 @@ public final class HookRuntime {
     }
 
     public static String statusFilePath() {
-        return statusFilePath;
+        String p = statusFilePath;
+        if (p != null) return p;
+        // 尚未成功落盘过：回退到预期路径，方便状态页照样能显示"应该在哪"
+        try {
+            String dir = firstWritableDir();
+            if (dir != null) return new File(dir, "hook-status.json").getAbsolutePath();
+        } catch (Throwable ignored) {
+        }
+        return STATUS_FILE;
     }
 
     private static void appendLogFile(int priority, String message, Throwable t) {
         try {
+            // 日志同样只由主进程写；辅助进程写会落到旧目录并与主进程日志互相覆盖。
+            if (!isMainProcess()) return;
             String dirPath = firstWritableDir();
             if (dirPath == null) return;
             File f = new File(dirPath, "hook.log");

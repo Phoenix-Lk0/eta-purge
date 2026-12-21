@@ -580,9 +580,17 @@ public class Bridge {
                 .edit().putString("latest", json).putLong("latestAt", System.currentTimeMillis()).apply();
     }
 
-    /** 状态文件候选路径（新目录 → 应用外部目录 → 旧目录）。 */
+    /**
+     * 状态文件候选路径（目标应用外部目录 → 本模块外部目录 → 旧目录）。
+     *
+     * <p>注入进程运行在 Eta 的 uid 下，无法写入本模块（io.github.etapurge）的外部目录，
+     * 因此实际落盘位置是 Eta 自己的 getExternalFilesDir()。这里必须把该路径排在前面，
+     * 否则状态页永远读不到最新状态。</p>
+     */
     private java.util.List<File> statusFiles() {
         java.util.List<File> list = new java.util.ArrayList<>();
+        list.add(new File("/sdcard/Android/data/io.github.mangi.eta/files/hook-status.json"));
+        list.add(new File("/storage/emulated/0/Android/data/io.github.mangi.eta/files/hook-status.json"));
         list.add(new File("/sdcard/Android/data/io.github.etapurge/files/hook-status.json"));
         list.add(new File("/storage/emulated/0/Android/data/io.github.etapurge/files/hook-status.json"));
         list.add(new File("/sdcard/io.github.etapurge/hook-status.json"));

@@ -123,7 +123,8 @@ def method_strings(method):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("apk")
-    ap.add_argument("--out", default="/sdcard/io.github.etapurge/targets.json")
+    ap.add_argument("--out",
+                    default="/sdcard/Android/data/io.github.etapurge/files/targets.json")
     ap.add_argument("--print-java", action="store_true")
     args = ap.parse_args()
 

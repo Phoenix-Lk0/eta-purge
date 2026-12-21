@@ -1,44 +1,38 @@
-# 更新记录
+# Changelog
 
-## v1.6.1
-- 目标缺失时自动生成 `repair.sh` / `repair.md`（带当前 Eta 的 APK 路径），Eta 一条命令即可自校准
-- 手册补充“未处于注入状态也能完成校准”的说明
+## 1.7.7
 
-## v1.6.0
-- 新增外部锚点覆盖：`/sdcard/io.github.etapurge/targets.json` 优先级最高
-- 新增 `tools/reanchor.py`：自动定位 5 个目标方法并写出 targets.json
-- Eta 升级后不再需要重编模块
+- 修复状态页版本号显示为旧版本（例如已装 1.7.6 却显示 1.4.0）的问题：
+  `hook-status.json` 的 `moduleVersionName` / `moduleVersionCode` 现在优先从
+  `PackageManager` 实测读取，读不到才回退编译期常量。
+- 新增 `moduleVersionSource` 字段（`verified` / `fallback`），状态页会标出
+  “版本号来自编译期常量，非实测”，避免把版本号误当成真实运行版本。
+- 修复状态文件写入失败被静默吞掉的问题：`writeStatusFile()` 不再
+  `catch (Throwable ignored)`，失败原因写入 `statusWriteError` 字段与 `hook.log`，
+  状态页直接可见。
+- 状态文件改为“先写 `.tmp` 再 rename”，进程被杀不会留下半个 JSON。
+- 新增启动后延迟落盘兜底（`scheduleStatusWrite`）：`adoptContext` 早期写失败时，
+  1.5 秒后自动重试一次，不再出现整轮运行都没有状态文件的情况。
+- 修复 `:voice` / `:recognition` 等辅助进程抢先写状态文件的问题：状态与日志
+  现在只由目标主进程写入，避免辅助进程用空 `targets` 覆盖主进程的权威状态。
+- 修复状态文件落盘目录：注入进程运行在 Eta 的 uid 下，受 Android scoped storage
+  限制无法写入 `io.github.etapurge` 的外部目录；候选目录改为优先使用目标应用
+  自己的 `getExternalFilesDir()`，模块 UI 侧按同一路径读取。
+- `Bridge.statusFiles()` 同步补上目标应用外部目录候选，状态页能读到最新状态。
+- 修复 `scripts/check-apk.py` 对无静态作用域版本的误报：不再要求
+  `META-INF/xposed/scope.list`，改为断言 `staticScope=false` 且 `scope.list`
+  不得存在。
+- 修复 `tools/reanchor.py` 的默认输出路径，改为
+  `/sdcard/Android/data/io.github.etapurge/files/targets.json`。
+- 1.7.6 Release 保留，不做改动。
 
-## v1.5.5
-- 每个目标支持多组备选锚点（prompt / retry / compaction / permission / subagent）
-- 无桌面图标版构建（`NOLAUNCHER=1`）
+## 1.7.6
 
-## v1.5.4
-- Eta 升级自动提示（版本变化持久化）
-- 一键导出诊断 `diagnostics-<时间>.zip`
-
-## v1.5.3
-- 运行时文件迁到 `/sdcard/io.github.etapurge/`（config / hook-status / hook）
-- 旧目录文件自动迁移
-
-## v1.5.2
-- 修复「向 Eta 请求状态」误报未响应：三通道合并 + 新鲜度判断
-- 新增存储权限与「去授权」入口
-
-## v1.5.1
-- 上游规则变化改为按内容指纹/blob sha 判断（修正“规则已变更”误报）
-
-## v1.5.0
-- 新增上游 dsh-purge 规则更新检测（版本 + 规则文件）
-- 状态页新增「检测更新」按钮
-
-## v1.4.1
-- 补丁状态可解释：命中 / 已覆盖 / 本段未出现 / 关闭
-
-## v1.4.0
-- 56 项注入/清洗补丁表（`assets/patches.json`），WebUI 新增「清洗 56」页
-- 修复 Android 15 edge-to-edge 标题重叠、包可见性导致的“未安装”
-
-## v1.0.0 ~ v1.3.0
-- 首个可用版本：提示词注入、拒绝/继续重试、压缩兜底、权限放宽、子代理信封
-- 修复上下文获取（system context 误用）、角色会话默认注入、共享配置文件通道
+- 本机备份加入当前规则快照、规则哈希和基线信息。
+- 回滚时同时恢复配置和规则，规则写入共享配置文件后由 Eta 进程重新加载。
+- 新增“自动备份当前规则”，默认开启，按规则哈希去重。
+- 检查更新并安装前自动备份当前规则。
+- 自动备份与手动备份统一使用“备份 年-月-日 时:分”名称。
+- 备份列表在“回滚”旁新增“删除”，只删除本地备份文件。
+- 修复 WebView 未处理确认弹窗导致删除按钮无效果的问题。
+- 1.7.5 Release 保留，不做改动。
