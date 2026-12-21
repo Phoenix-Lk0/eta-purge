@@ -19,3 +19,15 @@ dist/
 # 系统
 .DS_Store
 Thumbs.db
+
+# 签名密钥：绝不入库（一旦公开，任何人都能签出"官方更新"）
+# 只忽略密钥文件本身，signing/README.md 需要保留
+signing/*.keystore
+signing/*.jks
+signing/*.p12
+signing/*.pem
+signing/apk-cert-info.txt
+signing/*.base64.txt
+*.keystore
+*.jks
+*.p12
