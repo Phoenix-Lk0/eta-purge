@@ -34,7 +34,11 @@ jobs:
           export R8_JAR="$SDK/build-tools/35.0.0/lib/d8.jar"
           echo "jar=$ANDROID_JAR"
           chmod +x scripts/build-local.sh scripts/fetch-libs.sh
+          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          VERSION_CODE="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
+          export VERSION_NAME VERSION_CODE
           ./scripts/build-local.sh
+          python3 scripts/check-apk.py "dist/etapurge-${VERSION_NAME}.apk"
       - name: Collect artifacts
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
